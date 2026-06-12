@@ -1,5 +1,6 @@
 import { Dexie } from "dexie";
 import { IActivityResultsTable } from "./IActivityResultsTable";
+import { LOCAL_DATABASE_NAME, localDatabaseSchemaV1 } from "./schema";
 
 // declare these on Dexie so TypeScript knows about them
 declare module "dexie" {
@@ -8,12 +9,9 @@ declare module "dexie" {
   }
 }
 
-const db = new Dexie("m2c2db");
+const db = new Dexie(LOCAL_DATABASE_NAME);
 
-db.version(1).stores({
-  // keep the below in sync with code in index.ts
-  activityResults: "document_uuid,timestamp,activity_publish_uuid",
-});
+db.version(1).stores(localDatabaseSchemaV1);
 
 db.activityResults.count().then((totalCount) => {
   db.activityResults.orderBy("activity_publish_uuid").uniqueKeys((keys) => {

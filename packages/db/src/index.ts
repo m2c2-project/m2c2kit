@@ -1,7 +1,13 @@
 import Dexie from "dexie";
-import { ActivityResultsEvent, IDataStore, M2Error } from "@m2c2kit/core";
+import type { ActivityResultsEvent, IDataStore } from "@m2c2kit/core";
+import { M2Error } from "@m2c2kit/core";
 import { IActivityResultsTable } from "./IActivityResultsTable";
 import { IKeyValueStoreTable } from "./IKeyValueStoreTable";
+import { LOCAL_DATABASE_NAME, localDatabaseSchemaV1 } from "./schema";
+
+export interface LocalDatabaseOptions {
+  databaseName?: string;
+}
 
 export class LocalDatabase extends Dexie implements IDataStore {
   // Declare implicit table properties.
@@ -11,15 +17,9 @@ export class LocalDatabase extends Dexie implements IDataStore {
   // string = type of primary key (key) in key-value store table
   keyValueStore!: Dexie.Table<IKeyValueStoreTable, string>;
 
-  constructor() {
-    super("m2c2db");
-    this.version(1).stores({
-      // keep the below in sync with the IActivityResultsTable interface
-      // and the db.version(1).stores() method in data.ts
-      activityResults: "document_uuid,timestamp,activity_publish_uuid",
-      // keep the below in sync with the IKeyValueStoreTable interface
-      keyValueStore: "key,timestamp,activity_publish_uuid",
-    });
+  constructor(options: LocalDatabaseOptions = {}) {
+    super(options.databaseName ?? LOCAL_DATABASE_NAME);
+    this.version(1).stores(localDatabaseSchemaV1);
   }
 
   saveActivityResults(ev: ActivityResultsEvent) {
