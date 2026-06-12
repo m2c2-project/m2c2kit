@@ -32,6 +32,7 @@ import { WebColors } from "./WebColors";
 import { CanvasKitHelpers } from "./CanvasKitHelpers";
 import { IDataStore } from "./IDataStore";
 import { IKeyValueStore } from "./IKeyValueStore";
+import { StoreItemScope } from "./StoreItemScope";
 import { StoreValue } from "./StoreValue";
 import { ActivityEvent } from "./ActivityEvent";
 import { ActivityEventListener } from "./ActivityEventListener";
@@ -622,16 +623,21 @@ export class Game implements Activity {
     return prefixes.join(":");
   }
 
-  private getStoreActivityPublishUuid(globalStore: boolean) {
-    if (!globalStore) {
-      return this.publishUuid;
+  private makeStoreItemScope(globalStore: boolean): StoreItemScope {
+    if (globalStore) {
+      return {
+        scope: "global",
+        study_id: this.studyId ?? null,
+        study_uuid: this.studyUuid ?? null,
+      };
     }
 
-    if (this.studyUuid) {
-      return ["global", this.studyUuid].join(":");
-    }
-
-    return "global";
+    return {
+      scope: "activity",
+      study_id: this.studyId ?? null,
+      study_uuid: this.studyUuid ?? null,
+      activity_publish_uuid: this.publishUuid,
+    };
   }
 
   /**
@@ -657,14 +663,11 @@ export class Game implements Activity {
     value: StoreValue,
     globalStore = false,
   ): Promise<string> {
+    const scope = this.makeStoreItemScope(globalStore);
     const scopedKey = globalStore
       ? this.makeGlobalScopedStoreKey(key)
       : this.makeActivityScopedStoreKey(key);
-    return this.keyValueStore.setItem(
-      scopedKey,
-      value,
-      this.getStoreActivityPublishUuid(globalStore),
-    );
+    return this.keyValueStore.setItem({ key: scopedKey, value, scope });
   }
 
   /**
@@ -687,7 +690,7 @@ export class Game implements Activity {
   storeGetItem<T extends StoreValue>(
     key: string,
     globalStore = false,
-  ): Promise<T> {
+  ): Promise<T | undefined> {
     const scopedKey = globalStore
       ? this.makeGlobalScopedStoreKey(key)
       : this.makeActivityScopedStoreKey(key);
@@ -730,9 +733,7 @@ export class Game implements Activity {
    * });
    */
   storeClearItems() {
-    return this.keyValueStore.clearItemsByActivityPublishUuid(
-      this.getStoreActivityPublishUuid(false),
-    );
+    return this.keyValueStore.clearItemsByScope(this.makeStoreItemScope(false));
   }
 
   /**
@@ -751,8 +752,8 @@ export class Game implements Activity {
    * by any activity within the same study. Default is false.
    */
   storeItemsKeys(globalStore = false) {
-    return this.keyValueStore.itemsKeysByActivityPublishUuid(
-      this.getStoreActivityPublishUuid(globalStore),
+    return this.keyValueStore.itemKeysByScope(
+      this.makeStoreItemScope(globalStore),
     );
   }
 

@@ -1,92 +1,145 @@
 import Dexie from "dexie";
-import type { ActivityResultsEvent, IDataStore } from "@m2c2kit/core";
-import { M2Error } from "@m2c2kit/core";
-import { IActivityResultsTable } from "./IActivityResultsTable";
-import { IKeyValueStoreTable } from "./IKeyValueStoreTable";
-import { LOCAL_DATABASE_NAME, localDatabaseSchemaV1 } from "./schema";
+import type {
+  ActivityResultsEvent,
+  IActivityResultsStore,
+  IKeyValueStore,
+  SetStoreItemOptions,
+  StoreItemScope,
+  StoreValue,
+} from "@m2c2kit/core";
+import type { ActivityResultRecord } from "./ActivityResultRecord";
+import type { KeyValueStoreRecord } from "./KeyValueStoreRecord";
+import type { LocalDatabaseOptions } from "./LocalDatabaseOptions";
+import {
+  LOCAL_DATABASE_NAME,
+  localDatabaseSchemaV1,
+  localDatabaseSchemaV2,
+} from "./localDatabaseSchema";
+import { makeActivityResultRecord } from "./makeActivityResultRecord";
+import { makeStoreItemId } from "./makeStoreItemId";
 
-export interface LocalDatabaseOptions {
-  databaseName?: string;
-}
-
-export class LocalDatabase extends Dexie implements IDataStore {
-  // Declare implicit table properties.
-  // (just to inform Typescript. Instantiated by Dexie in stores() method)
-  // string = type of the primary key (document_uuid) in activity results table
-  activityResults!: Dexie.Table<IActivityResultsTable, string>;
-  // string = type of primary key (key) in key-value store table
-  keyValueStore!: Dexie.Table<IKeyValueStoreTable, string>;
+export class LocalDatabase
+  extends Dexie
+  implements IKeyValueStore, IActivityResultsStore
+{
+  activityResults!: Dexie.Table<ActivityResultRecord, string>;
+  keyValueStore!: Dexie.Table<KeyValueStoreRecord, string>;
 
   constructor(options: LocalDatabaseOptions = {}) {
     super(options.databaseName ?? LOCAL_DATABASE_NAME);
-    this.version(1).stores(localDatabaseSchemaV1);
+    this.version(1).stores(localDatabaseSchemaV2);
   }
 
-  saveActivityResults(ev: ActivityResultsEvent) {
-    const document_uuid = ev.newData["document_uuid"];
-    if (typeof document_uuid !== "string") {
-      throw new M2Error(
-        "ActivityResultsEvents.newData is missing the document_uuid property",
-      );
-    }
-    return this.activityResults.add({
-      document_uuid: document_uuid,
-      timestamp: Date.parse(ev.iso8601Timestamp),
-      activity_publish_uuid: ev.target.publishUuid,
-      data: ev.newData,
-    });
+  async saveActivityResult(event: ActivityResultsEvent): Promise<string> {
+    const record = makeActivityResultRecord(event);
+    await this.activityResults.put(record, record.id);
+    return record.id;
   }
 
-  getActivityResultsCount() {
+  /** @deprecated Use saveActivityResult. */
+  async saveActivityResults(event: ActivityResultsEvent): Promise<string> {
+    return this.saveActivityResult(event);
+  }
+
+  async getActivityResultsCount(): Promise<number> {
     return this.activityResults.count();
   }
 
-  getAllActivityResults() {
+  async getAllActivityResults(): Promise<ActivityResultRecord[]> {
     return this.activityResults.toArray();
   }
 
-  setItem(
-    key: string,
-    value: string | number | boolean | object | undefined | null,
-    activityPublishUuid: string,
-  ) {
-    const tableValue: IKeyValueStoreTable = {
-      timestamp: Date.parse(new Date().toISOString()),
-      activity_publish_uuid: activityPublishUuid,
-      key: key,
-      value: value,
+  async setItem(options: SetStoreItemOptions): Promise<string> {
+    const now = Date.now();
+    const id = makeStoreItemId(options.key, options.scope);
+    const existing = await this.keyValueStore.get(id);
+
+    const record: KeyValueStoreRecord = {
+      schema_version: 1,
+      id,
+      key: options.key,
+      scope: options.scope.scope,
+      study_id: options.scope.study_id ?? null,
+      study_uuid: options.scope.study_uuid ?? null,
+      activity_publish_uuid: options.scope.activity_publish_uuid ?? null,
+      created_timestamp: existing?.created_timestamp ?? now,
+      updated_timestamp: now,
+      value: options.value,
     };
 
-    return this.keyValueStore.put(tableValue, key);
+    await this.keyValueStore.put(record, id);
+    return id;
   }
 
-  getItem<T>(key: string) {
-    return this.keyValueStore.get(key).then((kv) => {
-      return <T>kv?.value;
+  async getItem<T extends StoreValue>(key: string): Promise<T | undefined> {
+    const record = await this.keyValueStore.get(key);
+    return record?.value as T | undefined;
+  }
+
+  async deleteItem(key: string): Promise<void> {
+    await this.keyValueStore.delete(key);
+  }
+
+  async clearItemsByScope(scope: StoreItemScope): Promise<void> {
+    const records = await this.keyValueStore
+      .where("scope")
+      .equals(scope.scope)
+      .and(
+        (record) =>
+          (record.study_uuid ?? null) === (scope.study_uuid ?? null) &&
+          (record.activity_publish_uuid ?? null) ===
+            (scope.activity_publish_uuid ?? null),
+      )
+      .toArray();
+
+    await this.keyValueStore.bulkDelete(records.map((record) => record.id));
+  }
+
+  async itemKeysByScope(scope: StoreItemScope): Promise<string[]> {
+    const records = await this.keyValueStore
+      .where("scope")
+      .equals(scope.scope)
+      .and(
+        (record) =>
+          (record.study_uuid ?? null) === (scope.study_uuid ?? null) &&
+          (record.activity_publish_uuid ?? null) ===
+            (scope.activity_publish_uuid ?? null),
+      )
+      .toArray();
+
+    return records.map((record) => record.key);
+  }
+
+  /** @deprecated Use clearItemsByScope. */
+  async clearItemsByActivityPublishUuid(
+    activityPublishUuid: string,
+  ): Promise<void> {
+    return this.clearItemsByScope({
+      scope: "activity",
+      activity_publish_uuid: activityPublishUuid,
     });
   }
 
-  deleteItem(key: string) {
-    return this.keyValueStore.delete(key);
+  /** @deprecated Use itemKeysByScope. */
+  async itemsKeysByActivityPublishUuid(
+    activityPublishUuid: string,
+  ): Promise<string[]> {
+    return this.itemKeysByScope({
+      scope: "activity",
+      activity_publish_uuid: activityPublishUuid,
+    });
   }
 
-  clearItemsByActivityPublishUuid(activityPublishUuid: string) {
-    return this.keyValueStore
-      .filter((kv) => kv.activity_publish_uuid === activityPublishUuid)
-      .toArray()
-      .then((items) =>
-        this.keyValueStore.bulkDelete(items.map((item) => item.key)),
-      );
-  }
-
-  itemsKeysByActivityPublishUuid(activityPublishUuid: string) {
-    return this.keyValueStore
-      .filter((kv) => kv.activity_publish_uuid === activityPublishUuid)
-      .toArray()
-      .then((items) => items.map((item) => item.key));
-  }
-
-  itemExists(key: string) {
-    return this.keyValueStore.get(key).then((kv) => kv !== undefined);
+  async itemExists(key: string): Promise<boolean> {
+    return (await this.keyValueStore.get(key)) !== undefined;
   }
 }
+
+export type { ActivityResultRecord } from "./ActivityResultRecord";
+export type { KeyValueStoreRecord } from "./KeyValueStoreRecord";
+export type { LocalDatabaseOptions } from "./LocalDatabaseOptions";
+export {
+  LOCAL_DATABASE_NAME,
+  localDatabaseSchemaV1,
+  localDatabaseSchemaV2,
+} from "./localDatabaseSchema";

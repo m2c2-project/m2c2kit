@@ -1,17 +1,20 @@
 import { Dexie } from "dexie";
-import { IActivityResultsTable } from "./IActivityResultsTable";
-import { LOCAL_DATABASE_NAME, localDatabaseSchemaV1 } from "./schema";
+import type { ActivityResultRecord } from "./ActivityResultRecord";
+import {
+  LOCAL_DATABASE_NAME,
+  localDatabaseSchemaV2,
+} from "./localDatabaseSchema";
 
 // declare these on Dexie so TypeScript knows about them
 declare module "dexie" {
   interface Dexie {
-    activityResults: Dexie.Table<IActivityResultsTable, string>;
+    activityResults: Dexie.Table<ActivityResultRecord, string>;
   }
 }
 
 const db = new Dexie(LOCAL_DATABASE_NAME);
 
-db.version(1).stores(localDatabaseSchemaV1);
+db.version(1).stores(localDatabaseSchemaV2);
 
 db.activityResults.count().then((totalCount) => {
   db.activityResults.orderBy("activity_publish_uuid").uniqueKeys((keys) => {

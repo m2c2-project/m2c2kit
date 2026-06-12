@@ -5,5 +5,7 @@ import { ActivityResultsEvent } from "./ActivityResultsEvent";
  */
 export interface IActivityResultsStore {
   /** Saves activity results in the store. */
+  saveActivityResult(ev: ActivityResultsEvent): Promise<string>;
+  /** @deprecated Use saveActivityResult. */
   saveActivityResults(ev: ActivityResultsEvent): Promise<string>;
 }
