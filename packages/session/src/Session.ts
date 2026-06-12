@@ -6,6 +6,7 @@ import {
   ActivityResultsEvent,
   CallbackOptions,
   IDataStore,
+  IKeyValueStore,
   Timer,
   FontAsset,
   Uuid,
@@ -29,6 +30,7 @@ export class Session {
   currentActivity?: Activity;
   private _uuid?: string;
   dataStores?: IDataStore[];
+  keyValueStore?: IKeyValueStore;
   private eventListeners = new Array<
     M2EventListener<SessionEvent | ActivityEvent>
   >();
@@ -390,6 +392,7 @@ export class Session {
     DomHelper.setCanvasOverlayVisibility(true);
 
     this.dataStores = this.options.dataStores;
+    this.keyValueStore = this.options.keyValueStore ?? this.dataStores?.[0];
     if (this.dataStores?.length === 0) {
       throw new M2Error(
         "Session.initialize(): dataStores must be undefined or a non-zero array of datastores.",
@@ -402,8 +405,11 @@ export class Session {
       this.options.activities.map((activity) => {
         activity.studyId = this.options.studyId;
         activity.studyUuid = this.options.studyUuid;
-        // IDataStore implementation is provided by another library and must
-        // be set in the session before calling session.initialize()
+        // Persistence implementations are provided by another library and must
+        // be set in the session before calling session.initialize().
+        activity.keyValueStore = this.keyValueStore;
+        // IDataStore compatibility is retained for existing result persistence
+        // and key-value store consumers.
         activity.dataStores = this.dataStores;
         activity.onStart(this.sessionActivityLifecycleHandler.bind(this));
         activity.onCancel(this.sessionActivityLifecycleHandler.bind(this));
@@ -675,6 +681,7 @@ export class Session {
      * method. Also, if the old instance had new parameters set via
      * Game.SetParameters(), we must apply them.
      */
+    this.currentActivity.keyValueStore = this.keyValueStore;
     this.currentActivity.dataStores = this.dataStores;
     /**
      * IMPORTANT: Originally, we checked if the current activity was a game

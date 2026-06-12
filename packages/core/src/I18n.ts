@@ -88,7 +88,7 @@ export class I18n {
   }
 
   private async configureInitialLocale() {
-    if (this.game.hasDataStores()) {
+    if (this.game.hasKeyValueStore()) {
       const locale = await this.game.storeGetItem("locale");
       const fallbackLocale = await this.game.storeGetItem("fallbackLocale");
       if (typeof locale === "string" && typeof fallbackLocale === "string") {
@@ -162,7 +162,7 @@ export class I18n {
       .forEach((node) => (node.needsInitialization = true));
     this.game.imageManager.reinitializeLocalizedImages();
 
-    if (this.game && this.game.hasDataStores()) {
+    if (this.game && this.game.hasKeyValueStore()) {
       /**
        * Do not await the storeSetItem() calls. We don't need to wait for them
        * to complete before continuing. We'll assume they will complete

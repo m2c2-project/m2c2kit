@@ -31,6 +31,8 @@ import { LocalizationOptions } from "./LocalizationOptions";
 import { WebColors } from "./WebColors";
 import { CanvasKitHelpers } from "./CanvasKitHelpers";
 import { IDataStore } from "./IDataStore";
+import { IKeyValueStore } from "./IKeyValueStore";
+import { StoreValue } from "./StoreValue";
 import { ActivityEvent } from "./ActivityEvent";
 import { ActivityEventListener } from "./ActivityEventListener";
 import { ActivityResults } from "./ActivityResults";
@@ -93,6 +95,7 @@ export class Game implements Activity {
   private warmupFunctionQueue = new Array<WarmupFunctionQueue>();
   private warmupFinished = false;
   private _dataStores?: IDataStore[];
+  private _keyValueStore?: IKeyValueStore;
   private plugins: Array<Plugin> = [];
   additionalParameters?: unknown;
   private _fontManager?: FontManager;
@@ -594,28 +597,41 @@ export class Game implements Activity {
   }
 
   /**
-   * Adds prefixes to a key to ensure that keys are unique across activities
-   * and studies.
+   * Builds the storage key used for activity-scoped key-value items.
    *
-   * @remarks When a value is saved to the key-value data store, the key must
-   * be prefixed with additional information to ensure that keys are unique.
-   * The prefixes will include the activity id and publish UUID, and possibly
-   * the study id and study UUID, if they are set (this is so that keys are
-   * unique across different studies that might use the same activity).
-   *
-   * @param key - item key to add prefixes to
-   * @returns the item key with prefixes added
+   * @remarks The key includes the activity id and publish UUID, and, when
+   * present, the study UUID, so keys remain unique across studies that might
+   * reuse the same activity. The study id is descriptive only and is not used
+   * for uniqueness.
    */
-  private addPrefixesToKey(key: string) {
-    let k = "";
-    if (this.studyId && this.studyUuid) {
-      k = this.studyId.concat(":", this.studyUuid, ":");
-    } else if (this.studyId || this.studyUuid) {
-      throw new M2Error(
-        `study_id and study_uuid must both be set or unset. Values are study_id: ${this.studyId}, study_uuid: ${this.studyUuid}`,
-      );
+  private makeActivityScopedStoreKey(key: string) {
+    const prefixes = new Array<string>();
+    if (this.studyUuid) {
+      prefixes.push(this.studyUuid);
     }
-    return k.concat(this.id.concat(this.id, ":", this.publishUuid, ":", key));
+    prefixes.push(this.id, this.publishUuid, key);
+    return prefixes.join(":");
+  }
+
+  private makeGlobalScopedStoreKey(key: string) {
+    const prefixes = new Array<string>();
+    if (this.studyUuid) {
+      prefixes.push(this.studyUuid);
+    }
+    prefixes.push("global", key);
+    return prefixes.join(":");
+  }
+
+  private getStoreActivityPublishUuid(globalStore: boolean) {
+    if (!globalStore) {
+      return this.publishUuid;
+    }
+
+    if (this.studyUuid) {
+      return ["global", this.studyUuid].join(":");
+    }
+
+    return "global";
   }
 
   /**
@@ -631,21 +647,23 @@ export class Game implements Activity {
    * });
    * @param key - item key
    * @param value - item value
-   * @param globalStore - if true, treat the item as "global" and not
+   * @param globalStore - if true, treat the item as study-global and not
    * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
+   * by any activity within the same study. Default is false.
    * @returns key
    */
   storeSetItem(
     key: string,
-    value: string | number | boolean | object | undefined | null,
+    value: StoreValue,
     globalStore = false,
   ): Promise<string> {
-    const prefixedKey = globalStore ? key : this.addPrefixesToKey(key);
-    return this.dataStores[0].setItem(
-      prefixedKey,
+    const scopedKey = globalStore
+      ? this.makeGlobalScopedStoreKey(key)
+      : this.makeActivityScopedStoreKey(key);
+    return this.keyValueStore.setItem(
+      scopedKey,
       value,
-      globalStore ? "" : this.publishUuid,
+      this.getStoreActivityPublishUuid(globalStore),
     );
   }
 
@@ -661,17 +679,19 @@ export class Game implements Activity {
    *   ...
    * });
    * @param key - item key
-   * @param globalStore - if true, treat the item as "global" and not
+   * @param globalStore - if true, treat the item as study-global and not
    * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
+   * by any activity within the same study. Default is false.
    * @returns value of the item
    */
-  storeGetItem<T extends string | number | boolean | object | undefined | null>(
+  storeGetItem<T extends StoreValue>(
     key: string,
     globalStore = false,
   ): Promise<T> {
-    const prefixedKey = globalStore ? key : this.addPrefixesToKey(key);
-    return this.dataStores[0].getItem<T>(prefixedKey);
+    const scopedKey = globalStore
+      ? this.makeGlobalScopedStoreKey(key)
+      : this.makeActivityScopedStoreKey(key);
+    return this.keyValueStore.getItem<T>(scopedKey);
   }
 
   /**
@@ -686,13 +706,15 @@ export class Game implements Activity {
    *   ...
    * });
    * @param key - item key
-   * @param globalStore - if true, treat the item as "global" and not
+   * @param globalStore - if true, treat the item as study-global and not
    * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
+   * by any activity within the same study. Default is false.
    */
   storeDeleteItem(key: string, globalStore = false) {
-    const prefixedKey = globalStore ? key : this.addPrefixesToKey(key);
-    return this.dataStores[0].deleteItem(prefixedKey);
+    const scopedKey = globalStore
+      ? this.makeGlobalScopedStoreKey(key)
+      : this.makeActivityScopedStoreKey(key);
+    return this.keyValueStore.deleteItem(scopedKey);
   }
 
   /**
@@ -708,7 +730,9 @@ export class Game implements Activity {
    * });
    */
   storeClearItems() {
-    return this.dataStores[0].clearItemsByActivityPublishUuid(this.publishUuid);
+    return this.keyValueStore.clearItemsByActivityPublishUuid(
+      this.getStoreActivityPublishUuid(false),
+    );
   }
 
   /**
@@ -722,13 +746,13 @@ export class Game implements Activity {
    *   dataStores: [new LocalDatabase()]
    *   ...
    * });
-   * @param globalStore - if true, treat the item as "global" and not
+   * @param globalStore - if true, treat the item as study-global and not
    * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
+   * by any activity within the same study. Default is false.
    */
   storeItemsKeys(globalStore = false) {
-    return this.dataStores[0].itemsKeysByActivityPublishUuid(
-      globalStore ? "" : this.publishUuid,
+    return this.keyValueStore.itemsKeysByActivityPublishUuid(
+      this.getStoreActivityPublishUuid(globalStore),
     );
   }
 
@@ -744,16 +768,30 @@ export class Game implements Activity {
    *   ...
    * });
    * @param key - item key
-   * @param globalStore - if true, treat the item as "global" and not
+   * @param globalStore - if true, treat the item as study-global and not
    * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
+   * by any activity within the same study. Default is false.
    * @returns true if the key exists, false otherwise
    */
   storeItemExists(key: string, globalStore = false) {
-    const prefixedKey = globalStore ? key : this.addPrefixesToKey(key);
-    return this.dataStores[0].itemExists(prefixedKey);
+    const scopedKey = globalStore
+      ? this.makeGlobalScopedStoreKey(key)
+      : this.makeActivityScopedStoreKey(key);
+    return this.keyValueStore.itemExists(scopedKey);
   }
 
+  get keyValueStore(): IKeyValueStore {
+    if (!this._keyValueStore) {
+      throw new M2Error("keyValueStore is undefined");
+    }
+    return this._keyValueStore;
+  }
+
+  set keyValueStore(keyValueStore: IKeyValueStore | undefined) {
+    this._keyValueStore = keyValueStore;
+  }
+
+  /** @deprecated Use keyValueStore. */
   get dataStores(): IDataStore[] {
     if (!this._dataStores) {
       throw new M2Error("dataStores is undefined");
@@ -761,12 +799,19 @@ export class Game implements Activity {
     return this._dataStores;
   }
 
+  /** @deprecated Use keyValueStore. */
   set dataStores(dataStores: IDataStore[]) {
     this._dataStores = dataStores;
+    this._keyValueStore = dataStores[0];
   }
 
+  hasKeyValueStore(): boolean {
+    return this._keyValueStore !== undefined;
+  }
+
+  /** @deprecated Use hasKeyValueStore. */
   hasDataStores(): boolean {
-    return (this._dataStores && this._dataStores.length > 0) || false;
+    return this.hasKeyValueStore();
   }
 
   private getLocalizationOptionsFromGameParameters() {
