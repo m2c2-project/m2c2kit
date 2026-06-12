@@ -1,10 +1,12 @@
-import { ActivityResultsEvent } from "./ActivityResultsEvent";
+import { IActivityResultsStore } from "./IActivityResultsStore";
+import { IKeyValueStore } from "./IKeyValueStore";
 
 /**
- * An interface for persisting data.
+ * A deprecated aggregate interface for persistence providers.
  *
- * @remarks This interface saves activity results as well as saves and
- * retrieves arbitrary key-value items that activities can use.
+ * @remarks Prefer implementing `IKeyValueStore` and `IActivityResultsStore`
+ * separately. This compatibility type remains so existing code can continue
+ * to compile during the transition.
  *
  * The underlying persistence provider of the store must
  * be previously set in the activity's `Session` before use. The
@@ -15,33 +17,10 @@ import { ActivityResultsEvent } from "./ActivityResultsEvent";
  * import { LocalDatabase } from "@m2c2kit/db";
  * ...
  * const db: IDataStore = new LocalDatabase();
- * session.dataStore = db;
+ * session.dataStores = [db];
  * session.initialize();
  * ```
+ *
+ * @deprecated Use `IKeyValueStore` and `IActivityResultsStore`.
  */
-export interface IDataStore {
-  /** Saves activity results in the data store. */
-  saveActivityResults(ev: ActivityResultsEvent): Promise<string>;
-  /** Sets the value of an item. The key will be saved to the store as provided;
-   * if namespacing or other formatting is desired, it must be done before
-   * calling this method. activityId can be used by the store for indexing. */
-  setItem(
-    key: string,
-    value: string | number | boolean | object | undefined | null,
-    activityPublishUuid: string,
-  ): Promise<string>;
-  /** Gets the value of an item by its key. */
-  getItem<T extends string | number | boolean | object | undefined | null>(
-    key: string,
-  ): Promise<T>;
-  /** Deletes an item by its key. */
-  deleteItem(key: string): Promise<void>;
-  /** Deletes all items. */
-  clearItemsByActivityPublishUuid(activityPublishUuid: string): Promise<void>;
-  /** Returns keys of all items. */
-  itemsKeysByActivityPublishUuid(
-    activityPublishUuid: string,
-  ): Promise<string[]>;
-  /** Determines if the key exists. */
-  itemExists(key: string): Promise<boolean>;
-}
+export type IDataStore = IKeyValueStore & IActivityResultsStore;

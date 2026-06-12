@@ -95,6 +95,6 @@ export interface Activity {
   setParameters(additionalParameters: unknown): void;
   /** Additional activity parameters that were set. */
   readonly additionalParameters?: unknown;
-  /** Optional stores to use for saving data. The implementation of the store is not provided by the \@m2c2kit/core library. */
+  /** Optional stores to use for saving activity results and key-value data. The implementation of the store is not provided by the \@m2c2kit/core library. */
   dataStores?: IDataStore[];
 }
