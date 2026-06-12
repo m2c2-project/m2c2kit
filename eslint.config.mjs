@@ -19,6 +19,7 @@ export default defineConfig([
             ".*.mjs",
             "jest.config.ts",
             "jest.setup.ts",
+            "integration-tests/cli-test/playwright.config.ts",
           ],
           defaultProject: "./tsconfig.json",
         },

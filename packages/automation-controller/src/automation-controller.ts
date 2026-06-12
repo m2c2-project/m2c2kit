@@ -27,7 +27,7 @@ wss.on("listening", () => {
     console.log(
       `${Timestamp.now()}: m2c2kit automation controller listening on port ${
         (address as AddressInfo).port
-      } `
+      } `,
     );
   } else {
     console.log(`${Timestamp.now()}: m2c2kit automation controller listening.`);
@@ -54,10 +54,10 @@ wss.on("connection", function connection(ws, req) {
   clients.push(client);
 
   console.log(
-    `${Timestamp.now()}: client ${client.role}:${client.uuid} connected`
+    `${Timestamp.now()}: client ${client.role}:${client.uuid} connected`,
   );
   console.log(
-    `${Timestamp.now()}: total connected clients = ${clients.length}`
+    `${Timestamp.now()}: total connected clients = ${clients.length}`,
   );
 
   ws.on("message", (data) => {
@@ -75,16 +75,16 @@ wss.on("connection", function connection(ws, req) {
       console.log(
         `${Timestamp.now()}: client ${client.role}:${
           client.uuid
-        } sent message: ${msg}`
+        } sent message: ${msg}`,
       );
       console.warn(
-        `${Timestamp.now()}: no recipient connected to server; message will be lost`
+        `${Timestamp.now()}: no recipient connected to server; message will be lost`,
       );
     } else {
       console.log(
         `${Timestamp.now()}: message from sender ${client.role}:${
           client.uuid
-        } to recipient ${recipient.role.toString()}:${recipient.uuid}: ${msg}`
+        } to recipient ${recipient.role.toString()}:${recipient.uuid}: ${msg}`,
       );
       recipient.ws.send(msg);
     }
@@ -92,30 +92,48 @@ wss.on("connection", function connection(ws, req) {
 
   ws.on("close", () => {
     console.log(
-      `${Timestamp.now()}: client ${client.role}:${client.uuid} disconnected`
+      `${Timestamp.now()}: client ${client.role}:${client.uuid} disconnected`,
     );
     clients = clients.filter((c) => c.uuid !== client.uuid);
     console.log(
-      `${Timestamp.now()}: total connected clients = ${clients.length}`
+      `${Timestamp.now()}: total connected clients = ${clients.length}`,
     );
   });
 });
 
 class Uuid {
-  // https://stackoverflow.com/a/8809472
   static generate(): string {
-    let d = new Date().getTime(),
-      d2 = (performance && performance.now && performance.now() * 1000) || 0;
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      let r = Math.random() * 16;
-      if (d > 0) {
-        r = (d + r) % 16 | 0;
-        d = Math.floor(d / 16);
-      } else {
-        r = (d2 + r) % 16 | 0;
-        d2 = Math.floor(d2 / 16);
+    /**
+     * Generates a UUID using the native Web Crypto API.
+     * We use a try/catch block for progressive enhancement. While modern
+     * environments support crypto natively, crypto.randomUUID is restricted
+     * to "Secure Contexts". It will be unavailable if the application is
+     * ever served over unencrypted HTTP (non-localhost).
+     * Note: If this fails in automated CI/CD test containers, ensure the
+     * test environment supports/mocks the global crypto object.
+     */
+    try {
+      return crypto.randomUUID();
+    } catch {
+      let randomValue: () => number;
+      try {
+        randomValue = () => crypto.getRandomValues(new Uint8Array(1))[0];
+      } catch {
+        throw new Error(
+          "Uuid.generate(): crypto module not available to generate UUID",
+        );
       }
-      return (c == "x" ? r : (r & 0x7) | 0x8).toString(16);
-    });
+
+      /**
+       * attribution: https://stackoverflow.com/a/2117523
+       * license: https://creativecommons.org/licenses/by-sa/4.0/
+       * modifications: to work with TypeScript
+       */
+      return ((1e7).toString() + -1e3 + -4e3 + -8e3 + -1e11).replace(
+        /[018]/g,
+        (c) =>
+          (Number(c) ^ (randomValue() & (15 >> (Number(c) / 4)))).toString(16),
+      );
+    }
   }
 }
