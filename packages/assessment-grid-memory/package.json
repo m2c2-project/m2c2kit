@@ -16,7 +16,7 @@
     "serve": "concurrently \"rolldown -c rolldown.config.runner.mjs --watch\" \"tsc --project tsconfig.runner.json --watch\" --names rolldown,typescript --prefix-colors auto,red",
     "schemas": "node ../schema-util/dist/index.js list --schema=all --files=src/index.ts --format=json-schema --title=\"Grid Memory version __VERSION__\" > schemas.json",
     "clean": "rimraf build dist *.tsbuildinfo schemas.json --glob",
-    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/assessment-grid-memory"
+    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/assessment-grid-memory --silent"
   },
   "main": "./dist/index.js",
   "module": "./dist/index.js",

@@ -34,7 +34,7 @@
   "scripts": {
     "build": "npm run clean && tsc && rolldown -c",
     "clean": "rimraf build dist tsconfig.tsbuildinfo",
-    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/build-helpers"
+    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/build-helpers --silent"
   },
   "license": "Apache-2.0",
   "author": {

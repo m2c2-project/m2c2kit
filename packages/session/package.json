@@ -19,7 +19,7 @@
   "scripts": {
     "build": "npm run clean && tsc && rolldown -c",
     "clean": "rimraf build dist tsconfig.tsbuildinfo",
-    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/session"
+    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/session --silent"
   },
   "license": "Apache-2.0",
   "author": "Scott T. Yabiku <syabiku@gmail.com>",

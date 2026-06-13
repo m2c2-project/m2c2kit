@@ -18,7 +18,7 @@
   "scripts": {
     "build": "npm run clean && tsc --build && rolldown -c",
     "clean": "rimraf build dist tsconfig.tsbuildinfo",
-    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/data-calc"
+    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/data-calc --silent"
   },
   "devDependencies": {
     "@m2c2kit/build-helpers": "0.3.33",
