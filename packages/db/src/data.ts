@@ -3,6 +3,7 @@ import {
   LOCAL_DATABASE_NAME,
   localDatabaseSchemaV2,
 } from "./localDatabaseSchema";
+import { migrateLegacyDatabase } from "./migrateV1ToV2";
 import { exportAllTables } from "./exportAllTables";
 
 const db = new Dexie(LOCAL_DATABASE_NAME);
@@ -47,6 +48,12 @@ function appendTableDeleteButton(tableName: string) {
 }
 
 async function renderDataUtility() {
+  const migratedKeyValueRecords = await migrateLegacyDatabase(LOCAL_DATABASE_NAME);
+  await db.open();
+  if (migratedKeyValueRecords.length > 0) {
+    await db.table("keyValueStore").bulkPut(migratedKeyValueRecords);
+  }
+
   const exportedTables = await exportAllTables(db);
 
   exportedTables.forEach((tableRows) => {

@@ -19,7 +19,7 @@ export interface SessionOptions {
   assetsUrl?: string;
   /** Optional key-value store used by activity helpers such as localization preferences. */
   keyValueStore?: IKeyValueStore;
-  /** Array of one or more optional databases that implement the IDataStore interface for persisting data. For store item operations, the first data store will be used. */
+  /** @deprecated Use keyValueStore. Array of one or more optional databases that implement the IDataStore interface for persisting data. For store item operations, the first data store will be used. */
   dataStores?: IDataStore[];
   /** The ID of the study (protocol, experiment, or other aggregate) that contains the repeated administrations of these sessions. The ID should be short, url-friendly, human-readable text (no spaces, special characters, or slashes), e.g., `nyc-aging-cohort.` */
   studyId?: string;

@@ -27,7 +27,7 @@ const db = new LocalDatabase();
 
 const session = new Session({
   activities: activities,
-  dataStores: [db],
+  keyValueStore: db,
 });
 
 /**
@@ -79,7 +79,7 @@ session.onActivityData((ev) => {
       JSON.stringify(ev.activityConfigurationSchema),
   );
 
-  db.saveActivityResults(ev).catch((err) => {
+  db.saveActivityResults(ev).catch((err: unknown) => {
     console.error("Could not save results to local database. err: " + err);
   });
 });

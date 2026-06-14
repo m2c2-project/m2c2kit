@@ -17,7 +17,10 @@ import { IKeyValueStore } from "./IKeyValueStore";
  * import { LocalDatabase } from "@m2c2kit/db";
  * ...
  * const db: IDataStore = new LocalDatabase();
- * session.dataStores = [db];
+ * session.keyValueStore = db;
+ * session.onActivityData((ev) => {
+ *   void db.saveActivityResults(ev);
+ * });
  * session.initialize();
  * ```
  *

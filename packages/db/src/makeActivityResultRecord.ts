@@ -1,18 +1,40 @@
-import type { ActivityKeyValueData, ActivityResultsEvent } from "@m2c2kit/core";
+import type { ActivityResultsEvent } from "@m2c2kit/core";
 import { M2Error } from "@m2c2kit/core";
-import type { ActivityResultRecord } from "./ActivityResultRecord";
+import type {
+  ActivityResultDbRecord,
+  PersistedActivityDataType,
+} from "./ActivityResultDbRecord";
 
-function getOptionalString(
-  value: ActivityKeyValueData[string] | undefined,
-): string | undefined {
-  return typeof value === "string" ? value : undefined;
+// Convert ActivityResultsEvent.dataType, which is in PascalCase,
+// to PersistedActivityDataType, which is in lowercase, for consistency with
+// other data type identifiers for storage in the database.
+function toPersistedActivityDataType(
+  dataType: ActivityResultsEvent["dataType"],
+): PersistedActivityDataType {
+  switch (dataType) {
+    case "Trial":
+      return "trial";
+    case "Scoring":
+      return "scoring";
+    case "Survey":
+      return "survey";
+  }
 }
 
+// Take the relevant information from an ActivityResultsEvent and convert it
+// into an ActivityResultDbRecord that can be stored in the database. This is
+// because we don't want to store the entire ActivityResultsEvent.
 export function makeActivityResultRecord(
   event: ActivityResultsEvent,
-): ActivityResultRecord {
-  const documentUuid = getOptionalString(event.newData["document_uuid"]);
+): ActivityResultDbRecord {
+  const documentUuid = event.newData["document_uuid"];
   const parsedTimestamp = Date.parse(event.iso8601Timestamp);
+
+  if (typeof documentUuid !== "string") {
+    throw new M2Error(
+      "ActivityResultsEvent.newData.document_uuid missing or not a string",
+    );
+  }
 
   if (!Number.isFinite(parsedTimestamp)) {
     throw new M2Error(
@@ -22,28 +44,18 @@ export function makeActivityResultRecord(
 
   return {
     schema_version: 1,
-    id: documentUuid ?? crypto.randomUUID(),
-    document_uuid: documentUuid,
-    data_type: event.dataType,
+    id: documentUuid,
+    record_type: "activity_result",
     created_timestamp: parsedTimestamp,
-    iso8601_timestamp: event.iso8601Timestamp,
-    study_id: event.target.studyId ?? null,
-    study_uuid: event.target.studyUuid ?? null,
-    session_uuid: event.target.sessionUuid,
-    activity_uuid: event.target.uuid,
-    activity_id: event.target.id,
-    activity_publish_uuid: event.target.publishUuid,
-    activity_version:
-      getOptionalString(event.data["activity_version"]) ??
-      getOptionalString(event.newData["activity_version"]),
-    target_type: event.target.type,
-    target_name: event.target.name,
-    new_data: event.newData,
-    new_data_schema: event.newDataSchema,
-    data: event.data,
-    data_schema: event.dataSchema,
-    activity_configuration: event.activityConfiguration,
-    activity_configuration_schema: event.activityConfigurationSchema,
-    activity_metrics: event.activityMetrics,
+    context: {
+      data_type: toPersistedActivityDataType(event.dataType),
+      document_uuid: documentUuid,
+      study_uuid: event.target.studyUuid ?? null,
+      session_uuid: event.target.sessionUuid,
+      activity_publish_uuid: event.target.publishUuid,
+    },
+    content: {
+      new_data: event.newData,
+    },
   };
 }

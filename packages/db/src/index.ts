@@ -1,4 +1,4 @@
-import Dexie from "dexie";
+import Dexie, { type PromiseExtended } from "dexie";
 import type {
   ActivityResultsEvent,
   IActivityResultsStore,
@@ -7,52 +7,81 @@ import type {
   StoreItemScope,
   StoreValue,
 } from "@m2c2kit/core";
-import type { ActivityResultRecord } from "./ActivityResultRecord";
+import type { ActivityResultDbRecord } from "./ActivityResultDbRecord";
+import type { DbRecord } from "./DbRecord";
 import type { KeyValueStoreRecord } from "./KeyValueStoreRecord";
 import type { LocalDatabaseOptions } from "./LocalDatabaseOptions";
 import {
   LOCAL_DATABASE_NAME,
-  localDatabaseSchemaV1,
   localDatabaseSchemaV2,
 } from "./localDatabaseSchema";
 import { makeActivityResultRecord } from "./makeActivityResultRecord";
 import { makeStoreItemId } from "./makeStoreItemId";
+import { migrateLegacyDatabase } from "./migrateV1ToV2";
 
 export class LocalDatabase
   extends Dexie
   implements IKeyValueStore, IActivityResultsStore
 {
-  activityResults!: Dexie.Table<ActivityResultRecord, string>;
+  records!: Dexie.Table<DbRecord<unknown, unknown>, string>;
   keyValueStore!: Dexie.Table<KeyValueStoreRecord, string>;
+  private readyPromise?: Promise<void>;
 
   constructor(options: LocalDatabaseOptions = {}) {
     super(options.databaseName ?? LOCAL_DATABASE_NAME);
     this.version(1).stores(localDatabaseSchemaV2);
   }
 
-  async saveActivityResult(event: ActivityResultsEvent): Promise<string> {
+  override open(): PromiseExtended<this> {
+    return Dexie.Promise.resolve(this.ensureReady()).then(() => this);
+  }
+
+  private ensureReady(): Promise<void> {
+    if (!this.readyPromise) {
+      this.readyPromise = this.prepareDatabase();
+    }
+    return this.readyPromise;
+  }
+
+  private async prepareDatabase(): Promise<void> {
+    const migratedKeyValueRecords = await migrateLegacyDatabase(this.name);
+    if (!this.isOpen()) {
+      await super.open();
+    }
+    if (migratedKeyValueRecords.length > 0) {
+      await this.keyValueStore.bulkPut(migratedKeyValueRecords);
+    }
+  }
+
+  async saveActivityResults(event: ActivityResultsEvent): Promise<string> {
+    await this.ensureReady();
     const record = makeActivityResultRecord(event);
-    await this.activityResults.put(record, record.id);
+    await this.records.put(record, record.id);
     return record.id;
   }
 
-  /** @deprecated Use saveActivityResult. */
-  async saveActivityResults(event: ActivityResultsEvent): Promise<string> {
-    return this.saveActivityResult(event);
-  }
-
   async getActivityResultsCount(): Promise<number> {
-    return this.activityResults.count();
+    await this.ensureReady();
+    return this.records.where("record_type").equals("activity_result").count();
   }
 
-  async getAllActivityResults(): Promise<ActivityResultRecord[]> {
-    return this.activityResults.toArray();
+  async getAllActivityResults(): Promise<ActivityResultDbRecord[]> {
+    await this.ensureReady();
+    const records = await this.records
+      .where("record_type")
+      .equals("activity_result")
+      .toArray();
+    return records as ActivityResultDbRecord[];
   }
 
   async setItem(options: SetStoreItemOptions): Promise<string> {
+    await this.ensureReady();
     const now = Date.now();
     const id = makeStoreItemId(options.key, options.scope);
-    const existing = await this.keyValueStore.get(id);
+    const existing = await this.keyValueStore
+      .where("key")
+      .equals(options.key)
+      .first();
 
     const record: KeyValueStoreRecord = {
       schema_version: 1,
@@ -72,15 +101,21 @@ export class LocalDatabase
   }
 
   async getItem<T extends StoreValue>(key: string): Promise<T | undefined> {
-    const record = await this.keyValueStore.get(key);
+    await this.ensureReady();
+    const record = await this.keyValueStore.where("key").equals(key).first();
     return record?.value as T | undefined;
   }
 
   async deleteItem(key: string): Promise<void> {
-    await this.keyValueStore.delete(key);
+    await this.ensureReady();
+    const record = await this.keyValueStore.where("key").equals(key).first();
+    if (record) {
+      await this.keyValueStore.delete(record.id);
+    }
   }
 
   async clearItemsByScope(scope: StoreItemScope): Promise<void> {
+    await this.ensureReady();
     const records = await this.keyValueStore
       .where("scope")
       .equals(scope.scope)
@@ -96,6 +131,7 @@ export class LocalDatabase
   }
 
   async itemKeysByScope(scope: StoreItemScope): Promise<string[]> {
+    await this.ensureReady();
     const records = await this.keyValueStore
       .where("scope")
       .equals(scope.scope)
@@ -131,11 +167,19 @@ export class LocalDatabase
   }
 
   async itemExists(key: string): Promise<boolean> {
-    return (await this.keyValueStore.get(key)) !== undefined;
+    await this.ensureReady();
+    return (await this.keyValueStore.where("key").equals(key).first()) !==
+      undefined;
   }
 }
 
-export type { ActivityResultRecord } from "./ActivityResultRecord";
+export type {
+  ActivityResultContent,
+  ActivityResultContext,
+  ActivityResultDbRecord,
+  PersistedActivityDataType,
+} from "./ActivityResultDbRecord";
+export type { DbRecord } from "./DbRecord";
 export type { KeyValueStoreRecord } from "./KeyValueStoreRecord";
 export type { LocalDatabaseOptions } from "./LocalDatabaseOptions";
 export {

@@ -648,7 +648,7 @@ export class Game implements Activity {
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
    * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
+   *   keyValueStore: new LocalDatabase()
    *   ...
    * });
    * @param key - item key
@@ -678,7 +678,7 @@ export class Game implements Activity {
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
    * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
+   *   keyValueStore: new LocalDatabase()
    *   ...
    * });
    * @param key - item key
@@ -705,7 +705,7 @@ export class Game implements Activity {
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
    * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
+   *   keyValueStore: new LocalDatabase()
    *   ...
    * });
    * @param key - item key
@@ -728,7 +728,7 @@ export class Game implements Activity {
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
    * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
+   *   keyValueStore: new LocalDatabase()
    *   ...
    * });
    */
@@ -744,7 +744,7 @@ export class Game implements Activity {
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
    * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
+   *   keyValueStore: new LocalDatabase()
    *   ...
    * });
    * @param globalStore - if true, treat the item as study-global and not
@@ -765,7 +765,7 @@ export class Game implements Activity {
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
    * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
+   *   keyValueStore: new LocalDatabase()
    *   ...
    * });
    * @param key - item key
@@ -801,9 +801,9 @@ export class Game implements Activity {
   }
 
   /** @deprecated Use keyValueStore. */
-  set dataStores(dataStores: IDataStore[]) {
+  set dataStores(dataStores: IDataStore[] | undefined) {
     this._dataStores = dataStores;
-    this._keyValueStore = dataStores[0];
+    this._keyValueStore = dataStores?.[0];
   }
 
   hasKeyValueStore(): boolean {
