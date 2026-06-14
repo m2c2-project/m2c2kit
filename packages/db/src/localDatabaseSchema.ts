@@ -7,6 +7,5 @@ export const localDatabaseSchemaV1 = {
 
 export const localDatabaseSchemaV2 = {
   records: "id,record_type,created_timestamp",
-  keyValueStore:
-    "id,key,scope,study_uuid,activity_publish_uuid,updated_timestamp,[scope+activity_publish_uuid],[scope+study_uuid+activity_publish_uuid]",
+  keyValueStore: "id,key,scope",
 } as const;
