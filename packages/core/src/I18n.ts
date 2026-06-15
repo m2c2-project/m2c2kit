@@ -89,8 +89,10 @@ export class I18n {
 
   private async configureInitialLocale() {
     if (this.game.hasKeyValueStore()) {
-      const locale = await this.game.storeGetItem("locale");
-      const fallbackLocale = await this.game.storeGetItem("fallbackLocale");
+      const locale = await this.game.storeGetItem({ key: "locale" });
+      const fallbackLocale = await this.game.storeGetItem({
+        key: "fallbackLocale",
+      });
       if (typeof locale === "string" && typeof fallbackLocale === "string") {
         this.locale = locale;
         this.fallbackLocale = fallbackLocale;
@@ -169,8 +171,11 @@ export class I18n {
        * successfully, and if not, these are just locale preferences, not
        * critical data.
        */
-      this.game.storeSetItem("locale", this.locale);
-      this.game.storeSetItem("fallbackLocale", this.fallbackLocale);
+      this.game.storeSetItem({ key: "locale", value: this.locale });
+      this.game.storeSetItem({
+        key: "fallbackLocale",
+        value: this.fallbackLocale,
+      });
     }
   }
 

@@ -5,7 +5,6 @@ export interface KeyValueStoreRecord {
   id: string;
   key: string;
   scope: "activity" | "global";
-  study_id?: string | null;
   study_uuid?: string | null;
   activity_publish_uuid?: string | null;
   created_timestamp: number;

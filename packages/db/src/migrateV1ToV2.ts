@@ -3,18 +3,6 @@ import type { KeyValueStoreRecord } from "./KeyValueStoreRecord";
 import type { IKeyValueStoreTable } from "./IKeyValueStoreTable";
 import { makeStoreItemId } from "./makeStoreItemId";
 
-function normalizeDuplicatedActivityId(activityToken: string): string {
-  if (activityToken.length % 2 !== 0) {
-    return activityToken;
-  }
-
-  const midpoint = activityToken.length / 2;
-  const firstHalf = activityToken.slice(0, midpoint);
-  const secondHalf = activityToken.slice(midpoint);
-
-  return firstHalf === secondHalf ? firstHalf : activityToken;
-}
-
 function migrateActivityScopedKeyValueRecord(
   record: IKeyValueStoreTable,
 ): KeyValueStoreRecord {
@@ -25,31 +13,22 @@ function migrateActivityScopedKeyValueRecord(
   let studyUuid: string | null = null;
 
   if (publishIndex >= 1 && publishIndex < parts.length - 1) {
-    const activityToken = parts[publishIndex - 1];
     const userKey = parts.slice(publishIndex + 1).join(":");
     if (publishIndex >= 3) {
       studyUuid = parts[publishIndex - 2];
     }
     migratedKey = [
       ...(studyUuid ? [studyUuid] : []),
-      normalizeDuplicatedActivityId(activityToken),
       record.activity_publish_uuid,
       userKey,
     ].join(":");
   }
 
-  const scope = {
-    scope: "activity" as const,
-    study_uuid: studyUuid,
-    activity_publish_uuid: record.activity_publish_uuid,
-  };
-
   return {
     schema_version: 1,
-    id: makeStoreItemId(migratedKey, scope),
+    id: makeStoreItemId(migratedKey),
     key: migratedKey,
     scope: "activity",
-    study_id: null,
     study_uuid: studyUuid,
     activity_publish_uuid: record.activity_publish_uuid,
     created_timestamp: record.timestamp,
@@ -77,17 +56,11 @@ function migrateGlobalScopedKeyValueRecord(
     ].join(":");
   }
 
-  const scope = {
-    scope: "global" as const,
-    study_uuid: studyUuid,
-  };
-
   return {
     schema_version: 1,
-    id: makeStoreItemId(migratedKey, scope),
+    id: makeStoreItemId(migratedKey),
     key: migratedKey,
     scope: "global",
-    study_id: null,
     study_uuid: studyUuid,
     activity_publish_uuid: null,
     created_timestamp: record.timestamp,

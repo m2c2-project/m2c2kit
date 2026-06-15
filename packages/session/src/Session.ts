@@ -5,8 +5,6 @@ import {
   ActivityLifecycleEvent,
   ActivityResultsEvent,
   CallbackOptions,
-  IDataStore,
-  IKeyValueStore,
   Timer,
   FontAsset,
   Uuid,
@@ -29,8 +27,6 @@ export class Session {
   options: SessionOptions;
   currentActivity?: Activity;
   private _uuid?: string;
-  dataStores?: IDataStore[];
-  keyValueStore?: IKeyValueStore;
   private eventListeners = new Array<
     M2EventListener<SessionEvent | ActivityEvent>
   >();
@@ -391,26 +387,12 @@ export class Session {
     DomHelper.setBusyAnimationVisibility(true);
     DomHelper.setCanvasOverlayVisibility(true);
 
-    this.dataStores = this.options.dataStores;
-    this.keyValueStore = this.options.keyValueStore ?? this.dataStores?.[0];
-    if (this.dataStores?.length === 0) {
-      throw new M2Error(
-        "Session.initialize(): dataStores must be undefined or a non-zero array of datastores.",
-      );
-    }
-
     await this.getSharedAssets(this.options.activities);
 
     await Promise.all(
       this.options.activities.map((activity) => {
         activity.studyId = this.options.studyId;
         activity.studyUuid = this.options.studyUuid;
-        // Persistence implementations are provided by another library and must
-        // be set in the session before calling session.initialize().
-        activity.keyValueStore = this.keyValueStore;
-        // IDataStore compatibility is retained for existing result persistence
-        // and key-value store consumers.
-        activity.dataStores = this.dataStores;
         activity.onStart(this.sessionActivityLifecycleHandler.bind(this));
         activity.onCancel(this.sessionActivityLifecycleHandler.bind(this));
         activity.onEnd(this.sessionActivityLifecycleHandler.bind(this));
@@ -679,10 +661,8 @@ export class Session {
      * Because the current activity has been newly created, it needs properties
      * assigned to it that it would have received in the Session.initialize()
      * method. Also, if the old instance had new parameters set via
-     * Game.SetParameters(), we must apply them.
-     */
-    this.currentActivity.keyValueStore = this.keyValueStore;
-    this.currentActivity.dataStores = this.dataStores;
+    * Game.SetParameters(), we must apply them.
+    */
     /**
      * IMPORTANT: Originally, we checked if the current activity was a game
      * by checking if it was an instance of Game. However, if we are mixing

@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from "@jest/globals";
 import Dexie from "dexie";
-import type { ActivityResultsEvent, StoreItemScope } from "@m2c2kit/core";
+import type {
+  ActivityResultsEvent,
+  ResolvedKeyValueStoreScope,
+} from "@m2c2kit/core";
 import { ActivityType } from "@m2c2kit/core";
 import { LocalDatabase } from "../index";
-import { makeStoreItemId } from "../makeStoreItemId";
 import { localDatabaseSchemaV1 } from "../localDatabaseSchema";
 
 const jsonSchema = {
@@ -72,16 +74,14 @@ afterEach(async () => {
 });
 
 describe("LocalDatabase", () => {
-  const activityScope: StoreItemScope = {
+const activityScope: ResolvedKeyValueStoreScope = {
     scope: "activity",
-    study_id: "aging-study",
     study_uuid: "study-uuid-1",
     activity_publish_uuid: "activity-1",
   };
 
-  const globalScope: StoreItemScope = {
+const globalScope: ResolvedKeyValueStoreScope = {
     scope: "global",
-    study_id: "aging-study",
     study_uuid: "study-uuid-1",
   };
 
@@ -109,13 +109,11 @@ describe("LocalDatabase", () => {
     databasesToClose.push(db);
 
     const key = "example-key";
-    const id = await db.setItem({
+    await db.setItem({
       key,
       value: { value: 42 },
       scope: activityScope,
     });
-
-    expect(id).toBe(makeStoreItemId(key, activityScope));
     expect(await db.getItem<{ value: number }>(key)).toEqual({
       value: 42,
     });
@@ -301,8 +299,7 @@ describe("LocalDatabase", () => {
     databasesToClose.push(db);
     await db.open();
 
-    const migratedActivityKey =
-      "study-uuid-1:color-dots:activity-1:example-key";
+    const migratedActivityKey = "study-uuid-1:activity-1:example-key";
     const migratedGlobalKey = "global:preferred-locale";
 
     await expect(db.getActivityResultsCount()).resolves.toBe(0);

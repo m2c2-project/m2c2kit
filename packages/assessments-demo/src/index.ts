@@ -27,7 +27,6 @@ const db = new LocalDatabase();
 
 const session = new Session({
   activities: activities,
-  keyValueStore: db,
 });
 
 /**

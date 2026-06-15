@@ -30,9 +30,12 @@ import { Translation } from "./Translation";
 import { LocalizationOptions } from "./LocalizationOptions";
 import { WebColors } from "./WebColors";
 import { CanvasKitHelpers } from "./CanvasKitHelpers";
-import { IDataStore } from "./IDataStore";
 import { IKeyValueStore } from "./IKeyValueStore";
-import { StoreItemScope } from "./StoreItemScope";
+import { KeyValueStoreScope } from "./KeyValueStoreScope";
+import { KeyValueStoreItemOptions } from "./KeyValueStoreItemOptions";
+import { KeyValueStoreScopeOptions } from "./KeyValueStoreScopeOptions";
+import { KeyValueStoreSetItemOptions } from "./KeyValueStoreSetItemOptions";
+import { ResolvedKeyValueStoreScope } from "./ResolvedKeyValueStoreScope";
 import { StoreValue } from "./StoreValue";
 import { ActivityEvent } from "./ActivityEvent";
 import { ActivityEventListener } from "./ActivityEventListener";
@@ -95,7 +98,6 @@ export class Game implements Activity {
   i18n?: I18n;
   private warmupFunctionQueue = new Array<WarmupFunctionQueue>();
   private warmupFinished = false;
-  private _dataStores?: IDataStore[];
   private _keyValueStore?: IKeyValueStore;
   private plugins: Array<Plugin> = [];
   additionalParameters?: unknown;
@@ -153,9 +155,10 @@ export class Game implements Activity {
         `Missing or invalid publishUuid in GameOptions. ${providedPublishUuid}To generate a valid UUID, visit a site such as https://www.uuidgenerator.net/version4`,
       );
     }
-    const { parameters, ...optionsWithoutParameters } = options;
+    const { parameters, keyValueStore, ...optionsWithoutParameters } = options;
     this.options = optionsWithoutParameters;
     this.options.parameters = M2c2KitHelpers.sanitizeParameters(parameters);
+    this.keyValueStore = keyValueStore;
     this.name = options.name;
     this.id = options.id;
     this.publishUuid = options.publishUuid;
@@ -600,17 +603,16 @@ export class Game implements Activity {
   /**
    * Builds the storage key used for activity-scoped key-value items.
    *
-   * @remarks The key includes the activity id and publish UUID, and, when
-   * present, the study UUID, so keys remain unique across studies that might
-   * reuse the same activity. The study id is descriptive only and is not used
-   * for uniqueness.
+   * @remarks The key includes the activity publish UUID and, when present, the
+   * study UUID, so keys remain unique across studies. The study id is
+   * descriptive only and is not used for uniqueness.
    */
   private makeActivityScopedStoreKey(key: string) {
     const prefixes = new Array<string>();
     if (this.studyUuid) {
       prefixes.push(this.studyUuid);
     }
-    prefixes.push(this.id, this.publishUuid, key);
+    prefixes.push(this.publishUuid, key);
     return prefixes.join(":");
   }
 
@@ -623,77 +625,92 @@ export class Game implements Activity {
     return prefixes.join(":");
   }
 
-  private makeStoreItemScope(globalStore: boolean): StoreItemScope {
-    if (globalStore) {
+  private removeActivityScopedStoreKeyPrefix(key: string) {
+    const prefix = this.makeActivityScopedStoreKey("");
+    return key.startsWith(prefix) ? key.slice(prefix.length) : key;
+  }
+
+  private removeGlobalScopedStoreKeyPrefix(key: string) {
+    const prefix = this.makeGlobalScopedStoreKey("");
+    return key.startsWith(prefix) ? key.slice(prefix.length) : key;
+  }
+
+  private resolveKeyValueStoreScope(
+    scope: KeyValueStoreScope = "activity",
+  ): ResolvedKeyValueStoreScope {
+    if (scope === "global") {
       return {
         scope: "global",
-        study_id: this.studyId ?? null,
         study_uuid: this.studyUuid ?? null,
       };
     }
 
     return {
       scope: "activity",
-      study_id: this.studyId ?? null,
       study_uuid: this.studyUuid ?? null,
       activity_publish_uuid: this.publishUuid,
     };
+  }
+
+  private makeScopedStoreKey(key: string, scope: KeyValueStoreScope) {
+    return scope === "global"
+      ? this.makeGlobalScopedStoreKey(key)
+      : this.makeActivityScopedStoreKey(key);
+  }
+
+  private removeScopedStoreKeyPrefix(key: string, scope: KeyValueStoreScope) {
+    return scope === "global"
+      ? this.removeGlobalScopedStoreKeyPrefix(key)
+      : this.removeActivityScopedStoreKeyPrefix(key);
   }
 
   /**
    * Saves an item to the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   keyValueStore: new LocalDatabase()
-   *   ...
-   * });
-   * @param key - item key
-   * @param value - item value
-   * @param globalStore - if true, treat the item as study-global and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity within the same study. Default is false.
-   * @returns key
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - key, value, and optional scope. Scope defaults to "activity".
    */
-  storeSetItem(
-    key: string,
-    value: StoreValue,
-    globalStore = false,
-  ): Promise<string> {
-    const scope = this.makeStoreItemScope(globalStore);
-    const scopedKey = globalStore
-      ? this.makeGlobalScopedStoreKey(key)
-      : this.makeActivityScopedStoreKey(key);
-    return this.keyValueStore.setItem({ key: scopedKey, value, scope });
+  storeSetItem(options: KeyValueStoreSetItemOptions): Promise<void> {
+    const scope = options.scope ?? "activity";
+    const resolvedScope = this.resolveKeyValueStoreScope(scope);
+    const scopedKey = this.makeScopedStoreKey(options.key, scope);
+    return this.keyValueStore
+      .setItem({
+        key: scopedKey,
+        value: options.value,
+        scope: resolvedScope,
+      })
+      .then(() => undefined);
   }
 
   /**
    * Gets an item value from the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   keyValueStore: new LocalDatabase()
-   *   ...
-   * });
-   * @param key - item key
-   * @param globalStore - if true, treat the item as study-global and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity within the same study. Default is false.
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - key and optional scope. Scope defaults to "activity".
    * @returns value of the item
    */
   storeGetItem<T extends StoreValue>(
-    key: string,
-    globalStore = false,
+    options: KeyValueStoreItemOptions,
   ): Promise<T | undefined> {
-    const scopedKey = globalStore
-      ? this.makeGlobalScopedStoreKey(key)
-      : this.makeActivityScopedStoreKey(key);
+    const scope = options.scope ?? "activity";
+    const scopedKey = this.makeScopedStoreKey(options.key, scope);
     return this.keyValueStore.getItem<T>(scopedKey);
   }
 
@@ -701,22 +718,19 @@ export class Game implements Activity {
    * Deletes an item value from the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   keyValueStore: new LocalDatabase()
-   *   ...
-   * });
-   * @param key - item key
-   * @param globalStore - if true, treat the item as study-global and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity within the same study. Default is false.
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - key and optional scope. Scope defaults to "activity".
    */
-  storeDeleteItem(key: string, globalStore = false) {
-    const scopedKey = globalStore
-      ? this.makeGlobalScopedStoreKey(key)
-      : this.makeActivityScopedStoreKey(key);
+  storeDeleteItem(options: KeyValueStoreItemOptions) {
+    const scope = options.scope ?? "activity";
+    const scopedKey = this.makeScopedStoreKey(options.key, scope);
     return this.keyValueStore.deleteItem(scopedKey);
   }
 
@@ -724,60 +738,62 @@ export class Game implements Activity {
    * Deletes all items from the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   keyValueStore: new LocalDatabase()
-   *   ...
-   * });
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
    */
-  storeClearItems() {
-    return this.keyValueStore.clearItemsByScope(this.makeStoreItemScope(false));
+  storeClearItems(options: KeyValueStoreScopeOptions = {}) {
+    return this.keyValueStore.clearItemsByScope(
+      this.resolveKeyValueStoreScope(options.scope),
+    );
   }
 
   /**
    * Returns keys of all items in the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   keyValueStore: new LocalDatabase()
-   *   ...
-   * });
-   * @param globalStore - if true, treat the item as study-global and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity within the same study. Default is false.
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - optional scope. Scope defaults to "activity".
    */
-  storeItemsKeys(globalStore = false) {
-    return this.keyValueStore.itemKeysByScope(
-      this.makeStoreItemScope(globalStore),
-    );
+  storeItemsKeys(options: KeyValueStoreScopeOptions = {}) {
+    const scope = options.scope ?? "activity";
+    return this.keyValueStore
+      .itemKeysByScope(this.resolveKeyValueStoreScope(scope))
+      .then((keys) =>
+        keys.map((key) => this.removeScopedStoreKeyPrefix(key, scope)),
+      );
   }
 
   /**
    * Determines if a key exists in the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   keyValueStore: new LocalDatabase()
-   *   ...
-   * });
-   * @param key - item key
-   * @param globalStore - if true, treat the item as study-global and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity within the same study. Default is false.
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - key and optional scope. Scope defaults to "activity".
    * @returns true if the key exists, false otherwise
    */
-  storeItemExists(key: string, globalStore = false) {
-    const scopedKey = globalStore
-      ? this.makeGlobalScopedStoreKey(key)
-      : this.makeActivityScopedStoreKey(key);
+  storeItemExists(options: KeyValueStoreItemOptions) {
+    const scope = options.scope ?? "activity";
+    const scopedKey = this.makeScopedStoreKey(options.key, scope);
     return this.keyValueStore.itemExists(scopedKey);
   }
 
@@ -792,27 +808,8 @@ export class Game implements Activity {
     this._keyValueStore = keyValueStore;
   }
 
-  /** @deprecated Use keyValueStore. */
-  get dataStores(): IDataStore[] {
-    if (!this._dataStores) {
-      throw new M2Error("dataStores is undefined");
-    }
-    return this._dataStores;
-  }
-
-  /** @deprecated Use keyValueStore. */
-  set dataStores(dataStores: IDataStore[] | undefined) {
-    this._dataStores = dataStores;
-    this._keyValueStore = dataStores?.[0];
-  }
-
   hasKeyValueStore(): boolean {
     return this._keyValueStore !== undefined;
-  }
-
-  /** @deprecated Use hasKeyValueStore. */
-  hasDataStores(): boolean {
-    return this.hasKeyValueStore();
   }
 
   private getLocalizationOptionsFromGameParameters() {

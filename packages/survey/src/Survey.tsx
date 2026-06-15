@@ -13,7 +13,6 @@ import {
   M2c2KitHelpers,
   M2Error,
   IKeyValueStore,
-  IDataStore,
 } from "@m2c2kit/core";
 import React from "react";
 import Modal from "react-modal";
@@ -54,7 +53,6 @@ export class Survey implements Activity {
   studyId?: string;
   studyUuid?: string;
   keyValueStore?: IKeyValueStore;
-  dataStores?: IDataStore[];
   uuid = Uuid.generate();
   private _surveyJson?: unknown;
   beginTimestamp = NaN;

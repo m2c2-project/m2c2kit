@@ -56,7 +56,8 @@ class Game2 extends Game {
     const gameOptions: GameOptions = {
       name: "game2",
       id: "game2",
-      publishUuid: "00000000-0000-0000-0000-000000000000",
+      // different publishUuid than Game1
+      publishUuid: "00000000-9999-0000-0000-000000000000",
       version: "0.1",
       showFps: true,
       width: 400,

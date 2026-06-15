@@ -3,8 +3,8 @@ import type {
   ActivityResultsEvent,
   IActivityResultsStore,
   IKeyValueStore,
+  ResolvedKeyValueStoreScope,
   SetStoreItemOptions,
-  StoreItemScope,
   StoreValue,
 } from "@m2c2kit/core";
 import type { ActivityResultDbRecord } from "./ActivityResultDbRecord";
@@ -74,10 +74,10 @@ export class LocalDatabase
     return records as ActivityResultDbRecord[];
   }
 
-  async setItem(options: SetStoreItemOptions): Promise<string> {
+  async setItem(options: SetStoreItemOptions): Promise<void> {
     await this.ensureReady();
     const now = Date.now();
-    const id = makeStoreItemId(options.key, options.scope);
+    const id = makeStoreItemId(options.key);
     const existing = await this.keyValueStore
       .where("key")
       .equals(options.key)
@@ -88,7 +88,6 @@ export class LocalDatabase
       id,
       key: options.key,
       scope: options.scope.scope,
-      study_id: options.scope.study_id ?? null,
       study_uuid: options.scope.study_uuid ?? null,
       activity_publish_uuid: options.scope.activity_publish_uuid ?? null,
       created_timestamp: existing?.created_timestamp ?? now,
@@ -96,8 +95,10 @@ export class LocalDatabase
       value: options.value,
     };
 
+    if (existing && existing.id !== id) {
+      await this.keyValueStore.delete(existing.id);
+    }
     await this.keyValueStore.put(record, id);
-    return id;
   }
 
   async getItem<T extends StoreValue>(key: string): Promise<T | undefined> {
@@ -114,7 +115,7 @@ export class LocalDatabase
     }
   }
 
-  async clearItemsByScope(scope: StoreItemScope): Promise<void> {
+  async clearItemsByScope(scope: ResolvedKeyValueStoreScope): Promise<void> {
     await this.ensureReady();
     const records = await this.keyValueStore
       .where("scope")
@@ -130,7 +131,7 @@ export class LocalDatabase
     await this.keyValueStore.bulkDelete(records.map((record) => record.id));
   }
 
-  async itemKeysByScope(scope: StoreItemScope): Promise<string[]> {
+  async itemKeysByScope(scope: ResolvedKeyValueStoreScope): Promise<string[]> {
     await this.ensureReady();
     const records = await this.keyValueStore
       .where("scope")
