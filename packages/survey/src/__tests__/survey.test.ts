@@ -1,3 +1,4 @@
+import { ActivityResultsEvent } from "@m2c2kit/core";
 import { Session, SessionOptions } from "@m2c2kit/session";
 import { Survey } from "..";
 import { TestHelpers } from "./TestHelpers";
@@ -46,4 +47,24 @@ describe("survey start", () => {
       await session.start();
     }).not.toThrow();
   });
+});
+
+test("survey activity result events expose empty file collections", () => {
+  const survey = new Survey();
+  let resultsEvent: ActivityResultsEvent | undefined;
+
+  survey.onData((event) => {
+    resultsEvent = event;
+  });
+  survey.callOnActivityResultsCallback(
+    { document_uuid: "new-response", response: "yes" },
+    { document_uuid: "cumulative-results", response: "yes" },
+  );
+
+  expect(resultsEvent).toBeDefined();
+  expect(resultsEvent?.documentUuid).toBe("new-response");
+  expect(resultsEvent?.documentUuid).toBe(resultsEvent?.newData.document_uuid);
+  expect(resultsEvent?.documentUuid).not.toBe(resultsEvent?.data.document_uuid);
+  expect(resultsEvent?.newFiles).toEqual([]);
+  expect(resultsEvent?.files).toEqual([]);
 });

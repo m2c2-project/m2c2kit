@@ -26,7 +26,8 @@
     "packages/session",
     "packages/assessments-registry",
     "packages/data-calc",
-    "packages/test-helpers"
+    "packages/test-helpers",
+    "packages/upload"
   ],
   "scripts": {
     "build": "turbo run build build-webview copy-modules --filter=!@m2c2kit/automation-controller --filter=!@m2c2kit/automation-driver",

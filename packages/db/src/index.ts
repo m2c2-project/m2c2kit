@@ -1,77 +1,146 @@
 import Dexie, { type PromiseExtended } from "dexie";
 import type {
-  ActivityResultsEvent,
-  IActivityResultsStore,
   IKeyValueStore,
   ResolvedKeyValueStoreScope,
   SetStoreItemOptions,
   StoreValue,
 } from "@m2c2kit/core";
-import type { ActivityResultDbRecord } from "./ActivityResultDbRecord";
 import type { DbRecord } from "./DbRecord";
 import type { KeyValueStoreRecord } from "./KeyValueStoreRecord";
 import type { LocalDatabaseOptions } from "./LocalDatabaseOptions";
 import {
   LOCAL_DATABASE_NAME,
+  LOCAL_DATABASE_VERSION,
   localDatabaseSchemaV2,
 } from "./localDatabaseSchema";
-import { makeActivityResultRecord } from "./makeActivityResultRecord";
+import { initializeDatabase } from "./initializeDatabase";
 import { makeStoreItemId } from "./makeStoreItemId";
-import { migrateLegacyDatabase } from "./migrateV1ToV2";
 
-export class LocalDatabase
-  extends Dexie
-  implements IKeyValueStore, IActivityResultsStore
-{
+/**
+ * Structural row type for the generic recordFiles table.
+ *
+ * Upload owns the activity-result meaning of these fields; this local shape
+ * keeps the concrete database compatible with typed consumers without adding a
+ * package dependency from db to upload.
+ */
+interface RecordFileTableRow {
+  schema_version: 1;
+  id: string;
+  record_id: string;
+  created_timestamp: number;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  last_modified_timestamp: number;
+  data: File;
+}
+
+export class LocalDatabase extends Dexie implements IKeyValueStore {
   records!: Dexie.Table<DbRecord<unknown, unknown>, string>;
   keyValueStore!: Dexie.Table<KeyValueStoreRecord, string>;
-  private readyPromise?: Promise<void>;
+  durableQueue!: Dexie.Table<unknown, string>;
+  recordFiles!: Dexie.Table<RecordFileTableRow, string>;
+  private readiness?: {
+    promise: Promise<void>;
+    cancel: (options?: Parameters<Dexie["close"]>[0]) => void;
+  };
+  // A cancelled attempt must finish touching Dexie's connection state before
+  // another attempt opens it. Its public callers are rejected immediately.
+  private initializationTask: Promise<void> = Promise.resolve();
 
   constructor(options: LocalDatabaseOptions = {}) {
     super(options.databaseName ?? LOCAL_DATABASE_NAME);
-    this.version(1).stores(localDatabaseSchemaV2);
+    this.version(LOCAL_DATABASE_VERSION).stores(localDatabaseSchemaV2);
   }
 
   override open(): PromiseExtended<this> {
     return Dexie.Promise.resolve(this.ensureReady()).then(() => this);
   }
 
+  override close(options?: Parameters<Dexie["close"]>[0]): void {
+    const readiness = this.readiness;
+    this.readiness = undefined;
+    readiness?.cancel(options);
+    super.close(options);
+  }
+
   private ensureReady(): Promise<void> {
-    if (!this.readyPromise) {
-      this.readyPromise = this.prepareDatabase();
+    if (this.readiness) {
+      return this.readiness.promise;
     }
-    return this.readyPromise;
-  }
-
-  private async prepareDatabase(): Promise<void> {
-    const migratedKeyValueRecords = await migrateLegacyDatabase(this.name);
-    if (!this.isOpen()) {
-      await super.open();
+    if (this.isOpen()) {
+      return Promise.resolve();
     }
-    if (migratedKeyValueRecords.length > 0) {
-      await this.keyValueStore.bulkPut(migratedKeyValueRecords);
-    }
+
+    let cancelled = false;
+    let closeOptions: Parameters<Dexie["close"]>[0];
+    let resolve!: () => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<void>((onResolve, onReject) => {
+      resolve = onResolve;
+      reject = onReject;
+    });
+    const readiness = {
+      promise,
+      cancel: (options?: Parameters<Dexie["close"]>[0]) => {
+        cancelled = true;
+        closeOptions = options;
+        reject(
+          new Dexie.DatabaseClosedError("Database initialization was closed"),
+        );
+      },
+    };
+    this.readiness = readiness;
+    const assertActive = () => {
+      if (cancelled) {
+        throw new Dexie.DatabaseClosedError(
+          "Database initialization was closed",
+        );
+      }
+    };
+    const clear = () => {
+      if (this.readiness === readiness) {
+        this.readiness = undefined;
+      }
+    };
+    this.initializationTask = this.initializationTask
+      .then(() =>
+        this.prepareDatabase(assertActive, () => {
+          if (cancelled) {
+            // Dexie resets its open canceller only after isBeingOpened clears.
+            // This runs before the next serialized attempt can touch Dexie.
+            super.close(closeOptions);
+          }
+        }),
+      )
+      .then(
+        () => {
+          clear();
+          resolve();
+        },
+        (error: unknown) => {
+          clear();
+          reject(error);
+        },
+      );
+    return promise;
   }
 
-  async saveActivityResults(event: ActivityResultsEvent): Promise<string> {
-    await this.ensureReady();
-    const record = makeActivityResultRecord(event);
-    await this.records.put(record, record.id);
-    return record.id;
-  }
-
-  async getActivityResultsCount(): Promise<number> {
-    await this.ensureReady();
-    return this.records.where("record_type").equals("activity_result").count();
-  }
-
-  async getAllActivityResults(): Promise<ActivityResultDbRecord[]> {
-    await this.ensureReady();
-    const records = await this.records
-      .where("record_type")
-      .equals("activity_result")
-      .toArray();
-    return records as ActivityResultDbRecord[];
+  private async prepareDatabase(
+    assertActive: () => void,
+    finishOpen: () => void,
+  ): Promise<void> {
+    assertActive();
+    await initializeDatabase(this.name, assertActive, async () => {
+      if (!this.isOpen()) {
+        try {
+          await super.open();
+        } finally {
+          finishOpen();
+        }
+      }
+    });
+    assertActive();
   }
 
   async setItem(options: SetStoreItemOptions): Promise<void> {
@@ -169,22 +238,17 @@ export class LocalDatabase
 
   async itemExists(key: string): Promise<boolean> {
     await this.ensureReady();
-    return (await this.keyValueStore.where("key").equals(key).first()) !==
-      undefined;
+    return (
+      (await this.keyValueStore.where("key").equals(key).first()) !== undefined
+    );
   }
 }
 
-export type {
-  ActivityResultContent,
-  ActivityResultContext,
-  ActivityResultDbRecord,
-  PersistedActivityDataType,
-} from "./ActivityResultDbRecord";
 export type { DbRecord } from "./DbRecord";
 export type { KeyValueStoreRecord } from "./KeyValueStoreRecord";
 export type { LocalDatabaseOptions } from "./LocalDatabaseOptions";
 export {
   LOCAL_DATABASE_NAME,
-  localDatabaseSchemaV1,
+  LOCAL_DATABASE_VERSION,
   localDatabaseSchemaV2,
 } from "./localDatabaseSchema";

@@ -761,12 +761,19 @@ export class Survey implements Activity {
     newData: ActivityKeyValueData,
     data: ActivityKeyValueData,
   ) {
+    const documentUuid = newData.document_uuid;
+    if (typeof documentUuid !== "string" || !documentUuid.trim()) {
+      throw new M2Error("survey document_uuid must be a nonblank string");
+    }
     const resultsEvent: ActivityResultsEvent = {
       type: M2EventType.ActivityData,
       target: this,
+      documentUuid,
       newData: newData,
+      newFiles: [],
       newDataSchema: {},
       data: data,
+      files: [],
       dataSchema: {},
       dataType: "Survey",
       activityConfiguration: {},

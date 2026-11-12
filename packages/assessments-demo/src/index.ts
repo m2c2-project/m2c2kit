@@ -1,6 +1,7 @@
 import { ActivityType } from "@m2c2kit/core";
 import { Session } from "@m2c2kit/session";
 import { LocalDatabase } from "@m2c2kit/db";
+import { Uploader } from "@m2c2kit/upload";
 import { ColorShapes } from "@m2c2kit/assessment-color-shapes";
 import { ColorDots } from "@m2c2kit/assessment-color-dots";
 import { GridMemory } from "@m2c2kit/assessment-grid-memory";
@@ -22,8 +23,6 @@ a3.setParameters({ show_quit_button: true, scoring: true });
 a4.setParameters({ show_quit_button: true, scoring: true });
 
 const activities = [a1, a2, a3, a4, a5, survey];
-
-const db = new LocalDatabase();
 
 const session = new Session({
   activities: activities,
@@ -78,11 +77,21 @@ session.onActivityData((ev) => {
       JSON.stringify(ev.activityConfigurationSchema),
   );
 
-  db.saveActivityResults(ev).catch((err: unknown) => {
-    console.error("Could not save results to local database. err: " + err);
+  void uploader.enqueue(ev).catch((error: unknown) => {
+    console.error("Could not persist results", error);
   });
 });
 
+const db = new LocalDatabase();
+const uploader = new Uploader({
+  db: db,
+  onError: ({ phase, error }) => {
+    console.error(`Uploader failed during ${phase}`, error);
+  },
+  // This is a free, mock REST API endpoint that can be used for testing.
+  // It will accept POST requests, but it won't actually store the data.
+  endpoint: "https://jsonplaceholder.typicode.com/posts",
+});
 /**
  * Make session also available on window in case we want to control
  * the session through another means, such as other javascript or
@@ -90,4 +99,9 @@ session.onActivityData((ev) => {
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (window as unknown as any).m2c2kitSession = session;
-session.initialize();
+uploader
+  .start()
+  .then(() => session.initialize())
+  .catch((error: unknown) => {
+    console.error("Demo initialization failed", error);
+  });

@@ -33,7 +33,8 @@
     "@m2c2kit/db": "0.3.31",
     "@m2c2kit/embedding": "1.0.30",
     "@m2c2kit/session": "0.3.19",
-    "@m2c2kit/survey": "0.3.32"
+    "@m2c2kit/survey": "0.3.32",
+    "@m2c2kit/upload": "0.1.0"
   },
   "devDependencies": {
     "@m2c2kit/build-helpers": "0.3.33",

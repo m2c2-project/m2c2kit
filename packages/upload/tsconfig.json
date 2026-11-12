@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../core" }, { "path": "../db" }],
+  "include": ["src"],
+  "exclude": ["src/__tests__/**/*"],
+  "compilerOptions": {
+    "outDir": "build",
+    "rootDir": "src"
+  }
+}

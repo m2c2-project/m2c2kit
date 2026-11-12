@@ -1,3 +1,9 @@
+/**
+ * Generic durable record stored by `@m2c2kit/db`.
+ *
+ * Domain packages own the meaning of `record_type`, `context`, and `content`.
+ * The database package only provides the persistence shape.
+ */
 export interface DbRecord<
   TContent = unknown,
   TContext = Record<string, unknown>,

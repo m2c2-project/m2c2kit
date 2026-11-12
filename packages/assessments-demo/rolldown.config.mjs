@@ -45,7 +45,7 @@ export default defineConfig(() => {
             "@m2c2kit/assessment-color-shapes",
             "@m2c2kit/assessment-symbol-search",
             "@m2c2kit/assessment-cli-starter",
-            "@m2c2kit/db",
+            "@m2c2kit/upload",
             {
               name: "@m2c2kit/survey",
               /**

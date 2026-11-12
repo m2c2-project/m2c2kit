@@ -1,4 +1,5 @@
 import { ActivityKeyValueData } from "./ActivityKeyValueData";
+import { ActivityResultFile } from "./ActivityResultFile";
 import { DeviceMetadata, deviceMetadataSchema } from "./DeviceMetadata";
 import { Game } from "./Game";
 import { GameData } from "./GameData";
@@ -28,6 +29,7 @@ export class DataManager {
     trials: new Array<TrialData>(),
     scoring: {},
   };
+  public files = new Array<ActivityResultFile>();
   public trialIndex = 0;
   public staticTrialSchema = <
     { [key: string]: JsonSchemaDataTypeScriptTypes }
@@ -43,16 +45,17 @@ export class DataManager {
    * @remarks This method should be called once at the start of a new game.
    */
   initializeData(): void {
-    this.trialIndex = 0;
-    this.data = {
-      trials: new Array<TrialData>(),
-      scoring: {},
-    };
     const trialSchema = this.game.options.trialSchema ?? {};
     const scoringSchema = this.game.options.scoringSchema ?? {};
 
     this.validateSchema(trialSchema);
     this.validateSchema(scoringSchema);
+    this.trialIndex = 0;
+    this.data = {
+      trials: new Array<TrialData>(),
+      scoring: {},
+    };
+    this.files = new Array<ActivityResultFile>();
   }
 
   /**
@@ -252,6 +255,47 @@ export class DataManager {
   }
 
   /**
+   * Returns the current trial, creating it with its automatic metadata when
+   * necessary.
+   *
+   * @internal For m2c2kit library use only
+   */
+  ensureCurrentTrial(): TrialData {
+    this.validateSchema(this.game.options.trialSchema ?? {});
+    const currentTrial = this.data.trials[this.trialIndex];
+    if (currentTrial !== undefined) {
+      return currentTrial;
+    }
+
+    const emptyTrial: TrialData = {};
+    const variables = Object.entries(this.game.options.trialSchema ?? {});
+    for (const [variableName] of variables) {
+      emptyTrial[variableName] = null;
+    }
+
+    const newTrial: TrialData = {
+      data_type: "trial",
+      document_uuid: Uuid.generate(),
+      study_id: this.game.studyId ?? null,
+      study_uuid: this.game.studyUuid ?? null,
+      session_uuid: this.game.sessionUuid,
+      activity_uuid: this.game.uuid,
+      activity_id: this.game.options.id,
+      activity_publish_uuid: this.game.options.publishUuid,
+      activity_version: this.game.options.version,
+      device_timezone:
+        Intl?.DateTimeFormat()?.resolvedOptions()?.timeZone ?? "",
+      device_timezone_offset_minutes: new Date().getTimezoneOffset(),
+      locale: this.game.i18n?.locale ?? null,
+      ...emptyTrial,
+      device_metadata: this.getDeviceMetadata(),
+    };
+
+    this.data.trials.push(newTrial);
+    return newTrial;
+  }
+
+  /**
    * Adds data to the game's TrialData object.
    *
    * @remarks `variableName` must be previously defined in the
@@ -272,30 +316,12 @@ export class DataManager {
       );
     }
 
-    if (this.data.trials.length < this.trialIndex + 1) {
-      const emptyTrial: TrialData = {};
-      const variables = Object.entries(this.game.options.trialSchema);
-      for (const [variableName] of variables) {
-        emptyTrial[variableName] = null;
-      }
-      this.data.trials.push({
-        data_type: "trial",
-        document_uuid: Uuid.generate(),
-        study_id: this.game.studyId ?? null,
-        study_uuid: this.game.studyUuid ?? null,
-        session_uuid: this.game.sessionUuid,
-        activity_uuid: this.game.uuid,
-        activity_id: this.game.options.id,
-        activity_publish_uuid: this.game.options.publishUuid,
-        activity_version: this.game.options.version,
-        device_timezone:
-          Intl?.DateTimeFormat()?.resolvedOptions()?.timeZone ?? "",
-        device_timezone_offset_minutes: new Date().getTimezoneOffset(),
-        locale: this.game.i18n?.locale ?? null,
-        ...emptyTrial,
-        device_metadata: this.getDeviceMetadata(),
-      });
+    if (variableName === "document_uuid") {
+      throw new M2Error(
+        "document_uuid is reserved for automatic result identity",
+      );
     }
+    const currentTrial = this.ensureCurrentTrial();
     if (!(variableName in this.game.options.trialSchema)) {
       throw new M2Error(`trial variable ${variableName} not defined in schema`);
     }
@@ -334,7 +360,55 @@ export class DataManager {
         `type for variable ${variableName} (value: ${value}) is "${providedDataType}". Based on schema for this variable, expected type was "${expectedDataTypes}"`,
       );
     }
-    this.data.trials[this.trialIndex][variableName] = value;
+    currentTrial[variableName] = value;
+  }
+
+  /**
+   * Associates a browser File with the current trial.
+   *
+   * @internal For m2c2kit library use only
+   */
+  addTrialFile(file: File): void {
+    if (typeof File === "undefined" || !(file instanceof File)) {
+      throw new M2Error("trial file must be a File");
+    }
+    if (file.name.length === 0) {
+      throw new M2Error("trial file name cannot be empty");
+    }
+    if (file.type.length === 0) {
+      throw new M2Error("trial file type cannot be empty");
+    }
+
+    const currentTrial = this.ensureCurrentTrial();
+    const documentUuid = currentTrial.document_uuid;
+    if (typeof documentUuid !== "string") {
+      throw new M2Error("current trial document_uuid must be a string");
+    }
+
+    if (
+      this.files.some(
+        (activityResultFile) =>
+          activityResultFile.documentUuid === documentUuid &&
+          activityResultFile.file.name === file.name,
+      )
+    ) {
+      throw new M2Error(
+        `trial file with name "${file.name}" already exists for document ${documentUuid}`,
+      );
+    }
+
+    this.files.push({ fileUuid: Uuid.generate(), documentUuid, file });
+  }
+
+  /**
+   * Returns a stable snapshot of files associated with one result document.
+   *
+   * @internal For m2c2kit library use only
+   */
+  getFilesForDocument(documentUuid: string): ActivityResultFile[] {
+    return this.files.filter(
+      (activityResultFile) => activityResultFile.documentUuid === documentUuid,
+    );
   }
 
   /**
@@ -366,6 +440,12 @@ export class DataManager {
     variableName: string,
     value: JsonSchemaDataTypeScriptTypes,
   ) {
+    if (variableName === "document_uuid") {
+      throw new M2Error(
+        "document_uuid is reserved for automatic result identity",
+      );
+    }
+    this.validateSchema(this.game.options.trialSchema ?? {});
     if (!this.game.options.trialSchema) {
       throw new M2Error("trial schema is undefined");
     }
@@ -373,6 +453,39 @@ export class DataManager {
       throw new M2Error(`trial variable ${variableName} not defined in schema`);
     }
     this.staticTrialSchema[variableName] = value;
+  }
+
+  /** Initializes scoring metadata once, including when no scores were added.
+   * @internal For m2c2kit library use only
+   */
+  ensureScoringData(): ActivityKeyValueData {
+    this.validateSchema(this.game.options.scoringSchema ?? {});
+    // Initialize scoring data structure if empty
+    if (Object.keys(this.data.scoring).length === 0) {
+      const emptyScoring: ActivityKeyValueData = {
+        data_type: "scoring",
+        document_uuid: Uuid.generate(),
+        study_id: this.game.studyId ?? null,
+        study_uuid: this.game.studyUuid ?? null,
+        session_uuid: this.game.sessionUuid,
+        activity_uuid: this.game.uuid,
+        activity_id: this.game.options.id,
+        activity_publish_uuid: this.game.options.publishUuid,
+        activity_version: this.game.options.version,
+        device_timezone:
+          Intl?.DateTimeFormat()?.resolvedOptions()?.timeZone ?? "",
+        device_timezone_offset_minutes: new Date().getTimezoneOffset(),
+        locale: this.game.i18n?.locale ?? null,
+        device_metadata: this.getDeviceMetadata(),
+      };
+      const variables = Object.entries(this.game.options.scoringSchema ?? {});
+      for (const [variableName] of variables) {
+        emptyScoring[variableName] = null;
+      }
+      this.data.scoring = emptyScoring;
+    }
+
+    return this.data.scoring;
   }
 
   /**
@@ -401,30 +514,20 @@ export class DataManager {
       );
     }
 
-    // Initialize scoring data structure if empty
-    if (Object.keys(this.data.scoring).length === 0) {
-      const emptyScoring: ActivityKeyValueData = {
-        data_type: "scoring",
-        document_uuid: Uuid.generate(),
-        study_id: this.game.studyId ?? null,
-        study_uuid: this.game.studyUuid ?? null,
-        session_uuid: this.game.sessionUuid,
-        activity_uuid: this.game.uuid,
-        activity_id: this.game.options.id,
-        activity_publish_uuid: this.game.options.publishUuid,
-        activity_version: this.game.options.version,
-        device_timezone:
-          Intl?.DateTimeFormat()?.resolvedOptions()?.timeZone ?? "",
-        device_timezone_offset_minutes: new Date().getTimezoneOffset(),
-        locale: this.game.i18n?.locale ?? null,
-        device_metadata: this.getDeviceMetadata(),
-      };
-      const variables = Object.entries(this.game.options.scoringSchema);
-      for (const [variableName] of variables) {
-        emptyScoring[variableName] = null;
-      }
-      this.data.scoring = emptyScoring;
+    const inputKeys =
+      typeof variableNameOrObject === "string"
+        ? [variableNameOrObject]
+        : Object.keys(
+            Array.isArray(variableNameOrObject)
+              ? (variableNameOrObject[0] ?? {})
+              : variableNameOrObject,
+          );
+    if (inputKeys.includes("document_uuid")) {
+      throw new M2Error(
+        "document_uuid is reserved for automatic result identity",
+      );
     }
+    this.ensureScoringData();
 
     // Handle bulk add (object of key-value pairs)
     if (typeof variableNameOrObject === "object") {
@@ -613,6 +716,11 @@ export class DataManager {
   }
 
   private validateSchema(schema: TrialSchema | ScoringSchema) {
+    if ("document_uuid" in schema) {
+      throw new M2Error(
+        "document_uuid is reserved for automatic result identity",
+      );
+    }
     const variables = Object.entries(schema);
     for (const [variableName, propertySchema] of variables) {
       if (

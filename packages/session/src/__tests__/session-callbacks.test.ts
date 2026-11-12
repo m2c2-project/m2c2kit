@@ -7,6 +7,8 @@ import {
   TrialSchema,
   M2EventType,
   ActivityEvent,
+  ActivityLifecycleEvent,
+  ActivityResultsEvent,
 } from "@m2c2kit/core";
 import { Session, SessionOptions } from "..";
 import { SessionEvent, SessionEventType } from "../SessionEvent";
@@ -245,5 +247,82 @@ describe("Session event handlers", () => {
     TestHelpers.maxRequestedFrames = 5;
     await session.start();
     expect(genericEvent.type).toBe(M2EventType.ActivityData);
+  });
+
+  it("forwards activity result files without reconstructing the event", async () => {
+    const file = new File(["response"], "response.webm", {
+      type: "audio/webm",
+    });
+    let activityEvent: ActivityResultsEvent | undefined;
+    let forwardedEvent: ActivityResultsEvent | undefined;
+
+    g1.onData((event) => {
+      activityEvent = event;
+    });
+    session.onActivityData((event) => {
+      forwardedEvent = event;
+    });
+
+    await session.initialize();
+    (g1.entryScene as Scene).run(
+      Action.custom({
+        callback: () => {
+          g1.addTrialFile(file);
+          g1.trialComplete();
+        },
+      }),
+    );
+    TestHelpers.perfCounter = 0;
+    TestHelpers.requestedFrames = 0;
+    TestHelpers.maxRequestedFrames = 5;
+    await session.start();
+
+    expect(forwardedEvent).toBe(activityEvent);
+    expect(forwardedEvent?.documentUuid).toBe(activityEvent?.documentUuid);
+    expect(typeof forwardedEvent?.documentUuid).toBe("string");
+    expect(forwardedEvent?.documentUuid).toBe(
+      forwardedEvent?.newData.document_uuid,
+    );
+    expect(forwardedEvent?.newFiles[0].file).toBe(file);
+    expect(forwardedEvent?.files).toBe(activityEvent?.files);
+  });
+
+  it("exposes activity lifecycle files through nested results", async () => {
+    const file = new File(["response"], "response.webm", {
+      type: "audio/webm",
+    });
+    let lifecycleEvent: ActivityLifecycleEvent | undefined;
+    session = new Session({
+      activities: [g1],
+      autoStartAfterInit: false,
+      autoEndAfterLastActivity: false,
+      activityCallbacks: {
+        onActivityLifecycle: (event) => {
+          if (event.type === M2EventType.ActivityEnd) {
+            lifecycleEvent = event;
+          }
+        },
+      },
+    });
+
+    await session.initialize();
+    (g1.entryScene as Scene).run(
+      Action.custom({
+        callback: () => {
+          g1.addTrialFile(file);
+          g1.trialComplete();
+          g1.end();
+        },
+      }),
+    );
+    TestHelpers.perfCounter = 0;
+    TestHelpers.requestedFrames = 0;
+    TestHelpers.maxRequestedFrames = 5;
+    await session.start();
+
+    expect(lifecycleEvent?.results?.files).toBe(g1.dataManager.files);
+    expect(lifecycleEvent?.results?.files[0].file).toBe(file);
+    expect(lifecycleEvent?.results?.data).toBe(g1.data);
+    expect(lifecycleEvent).not.toHaveProperty("files");
   });
 });

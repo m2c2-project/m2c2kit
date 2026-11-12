@@ -18,6 +18,7 @@ const jestConfig: JestConfigWithTsJest = {
     "packages/physics/src/**/*.{js,jsx,ts,tsx}",
     "packages/data-calc/src/**/*.{js,jsx,ts,tsx}",
     "packages/db/src/**/*.{js,jsx,ts,tsx}",
+    "packages/upload/src/**/*.{js,jsx,ts,tsx}",
     // This re-exports from other files in the package, no need to test
     "!packages/data-calc/src/index.ts",
     "packages/assessment-color-shapes/src/**/*.{js,jsx,ts,tsx}",
@@ -394,7 +395,7 @@ const jestConfig: JestConfigWithTsJest = {
         "<rootDir>/packages/db/src/__tests__/**/*.(spec|test).(ts|tsx|js)",
       ],
       testPathIgnorePatterns: ["build", "TestHelpers.ts"],
-      setupFiles: ["fake-indexeddb/auto"], 
+      setupFiles: ["fake-indexeddb/auto"],
       transform: {
         "^.+\\.tsx?$": [
           "ts-jest",
@@ -402,6 +403,43 @@ const jestConfig: JestConfigWithTsJest = {
             useESM: true,
             testLocationInResults: false,
             tsconfig: "<rootDir>/packages/db/src/__tests__/tsconfig.json",
+            diagnostics: {
+              ignoreCodes: [1343],
+            },
+            astTransformers: {
+              before: [
+                {
+                  path: "ts-jest-mock-import-meta",
+                  options: {
+                    metaObjectReplacement: { url: "https://www.url.com" },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      testEnvironment: "jsdom",
+      moduleNameMapper: {
+        "@m2c2kit/(.*)$": "<rootDir>/packages/$1/src",
+      },
+    },
+    {
+      displayName: { name: "@m2c2kit/upload", color: "green" },
+      roots: ["<rootDir>/packages/upload"],
+      moduleFileExtensions: ["ts", "tsx", "js", "jsx"],
+      testMatch: [
+        "<rootDir>/packages/upload/src/__tests__/**/*.(spec|test).(ts|tsx|js)",
+      ],
+      testPathIgnorePatterns: ["build", "TestHelpers.ts"],
+      setupFiles: ["fake-indexeddb/auto"],
+      transform: {
+        "^.+\\.tsx?$": [
+          "ts-jest",
+          {
+            useESM: true,
+            testLocationInResults: false,
+            tsconfig: "<rootDir>/packages/upload/src/__tests__/tsconfig.json",
             diagnostics: {
               ignoreCodes: [1343],
             },

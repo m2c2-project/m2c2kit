@@ -1,14 +1,16 @@
 import { Dexie } from "dexie";
 import {
   LOCAL_DATABASE_NAME,
+  LOCAL_DATABASE_VERSION,
   localDatabaseSchemaV2,
 } from "./localDatabaseSchema";
-import { migrateLegacyDatabase } from "./migrateV1ToV2";
+import { inspectDatabaseCompatibility } from "./inspectDatabaseCompatibility";
 import { exportAllTables } from "./exportAllTables";
+import { runExclusiveDatabaseInitialization } from "./runExclusiveDatabaseInitialization";
 
 const db = new Dexie(LOCAL_DATABASE_NAME);
 
-db.version(1).stores(localDatabaseSchemaV2);
+db.version(LOCAL_DATABASE_VERSION).stores(localDatabaseSchemaV2);
 
 function appendParagraph(text: string) {
   const paragraph = document.createElement("p");
@@ -47,12 +49,13 @@ function appendTableDeleteButton(tableName: string) {
   document.body.appendChild(button);
 }
 
+// Inspection/export deliberately rejects v1 without application initialization
+// policy: opening this page must never automatically discard legacy data.
 async function renderDataUtility() {
-  const migratedKeyValueRecords = await migrateLegacyDatabase(LOCAL_DATABASE_NAME);
-  await db.open();
-  if (migratedKeyValueRecords.length > 0) {
-    await db.table("keyValueStore").bulkPut(migratedKeyValueRecords);
-  }
+  await runExclusiveDatabaseInitialization(LOCAL_DATABASE_NAME, async () => {
+    await inspectDatabaseCompatibility(LOCAL_DATABASE_NAME);
+    await db.open();
+  });
 
   const exportedTables = await exportAllTables(db);
 
@@ -61,6 +64,10 @@ async function renderDataUtility() {
     appendTableDeleteButton(tableRows.table);
   });
 
+  // This JSON export does not preserve File bytes from recordFiles. Binary
+  // database export is intentionally unsupported by this utility.
+  // TODO: Consider adding a binary export option that preserves File bytes, e.g., by
+  // creating a zip file containing the JSON export and all File bytes.
   const blob = new Blob([JSON.stringify(exportedTables)], {
     type: "application/json",
   });

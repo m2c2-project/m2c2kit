@@ -26,8 +26,8 @@
   },
   "homepage": "https://m2c2-project.github.io/m2c2kit",
   "dependencies": {
-    "@angular-devkit/core": "^22.0.1",
-    "@angular-devkit/schematics": "^22.0.1",
+    "@angular-devkit/core": "^22.0.3",
+    "@angular-devkit/schematics": "^22.0.3",
     "@inquirer/prompts": "8.5.2",
     "@m2c2kit/schematics": "0.1.36",
     "ansi-colors": "4.1.3",
