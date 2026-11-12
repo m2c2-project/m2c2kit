@@ -3,7 +3,7 @@
 # based on https://github.com/microsoft/playwright/blob/main/utils/docker/Dockerfile.noble
 FROM ubuntu:noble
 
-ARG NODE_VERSION=24
+ARG NODE_VERSION=26
 
 # === INSTALL Node.js ===
 RUN apt-get update && \

@@ -3,6 +3,19 @@ import { jest } from "@jest/globals";
 import { DomHelper } from "@m2c2kit/session";
 
 export class TestHelpers {
+  static originalPerformance = Object.getOwnPropertyDescriptor(
+    window,
+    "performance",
+  );
+  static originalInnerWidth = Object.getOwnPropertyDescriptor(
+    window,
+    "innerWidth",
+  );
+  static originalInnerHeight = Object.getOwnPropertyDescriptor(
+    window,
+    "innerHeight",
+  );
+
   static setupDomAndGlobals(): void {
     const html = `<!DOCTYPE html>
     <html>
@@ -23,6 +36,8 @@ export class TestHelpers {
     DomHelper.createRoot(root);
 
     Object.defineProperty(window, "performance", {
+      writable: true,
+      configurable: true,
       value: TestHelpers.performance,
     });
 
@@ -239,9 +254,27 @@ export class TestHelpers {
     document.head.innerHTML = "";
     // JSDOM reuses the window object across tests in the same file, so
     // clean up the global window properties we defined
-    delete (window as any).performance;
-    delete (window as any).innerWidth;
-    delete (window as any).innerHeight;
+    if (TestHelpers.originalPerformance) {
+      Object.defineProperty(
+        window,
+        "performance",
+        TestHelpers.originalPerformance,
+      );
+    }
+    if (TestHelpers.originalInnerWidth) {
+      Object.defineProperty(
+        window,
+        "innerWidth",
+        TestHelpers.originalInnerWidth,
+      );
+    }
+    if (TestHelpers.originalInnerHeight) {
+      Object.defineProperty(
+        window,
+        "innerHeight",
+        TestHelpers.originalInnerHeight,
+      );
+    }
     jest.clearAllMocks();
   }
 }
