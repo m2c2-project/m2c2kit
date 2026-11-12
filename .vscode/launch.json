@@ -39,6 +39,13 @@
       "url": "http://localhost:3000",
       "webRoot": "${workspaceFolder}/packages/physics/scratch-build"
     },
+        {
+      "type": "chrome",
+      "request": "launch",
+      "name": "Scratch-upload Launch Chrome against localhost",
+      "url": "http://localhost:3000",
+      "webRoot": "${workspaceFolder}/packages/upload/scratch-build"
+    },
     {
       "type": "node",
       "name": "vscode-jest-tests.v2",

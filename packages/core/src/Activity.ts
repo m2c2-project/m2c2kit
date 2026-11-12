@@ -1,6 +1,6 @@
 import { ActivityLifecycleEvent } from "./ActivityLifecycleEvent";
 import { ActivityType } from "./ActivityType";
-import { IDataStore } from "./IDataStore";
+import { IKeyValueStore } from "./IKeyValueStore";
 import { CallbackOptions } from "./CallbackOptions";
 import { ActivityResultsEvent } from "./ActivityResultsEvent";
 
@@ -95,6 +95,6 @@ export interface Activity {
   setParameters(additionalParameters: unknown): void;
   /** Additional activity parameters that were set. */
   readonly additionalParameters?: unknown;
-  /** Optional stores to use for saving data. The implementation of the store is not provided by the \@m2c2kit/core library. */
-  dataStores?: IDataStore[];
+  /** Optional key-value store for activity helpers such as localized preferences. The implementation is not provided by the \@m2c2kit/core library. */
+  keyValueStore?: IKeyValueStore;
 }

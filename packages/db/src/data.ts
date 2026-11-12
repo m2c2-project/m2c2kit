@@ -1,88 +1,83 @@
 import { Dexie } from "dexie";
-import { IActivityResultsTable } from "./IActivityResultsTable";
+import {
+  LOCAL_DATABASE_NAME,
+  LOCAL_DATABASE_VERSION,
+  localDatabaseSchemaV2,
+} from "./localDatabaseSchema";
+import { inspectDatabaseCompatibility } from "./inspectDatabaseCompatibility";
+import { exportAllTables } from "./exportAllTables";
+import { runExclusiveDatabaseInitialization } from "./runExclusiveDatabaseInitialization";
 
-// declare these on Dexie so TypeScript knows about them
-declare module "dexie" {
-  interface Dexie {
-    activityResults: Dexie.Table<IActivityResultsTable, string>;
-  }
+const db = new Dexie(LOCAL_DATABASE_NAME);
+
+db.version(LOCAL_DATABASE_VERSION).stores(localDatabaseSchemaV2);
+
+function appendParagraph(text: string) {
+  const paragraph = document.createElement("p");
+  paragraph.appendChild(document.createTextNode(text));
+  document.body.appendChild(paragraph);
+  return paragraph;
 }
 
-const db = new Dexie("m2c2db");
+function appendLink(label: string, href: string, download?: string) {
+  const paragraph = document.createElement("p");
+  const link = document.createElement("a");
+  link.appendChild(document.createTextNode(label));
+  link.href = href;
+  if (download) {
+    link.setAttribute("download", download);
+  }
+  paragraph.appendChild(link);
+  document.body.appendChild(paragraph);
+}
 
-db.version(1).stores({
-  // keep the below in sync with code in index.ts
-  activityResults: "document_uuid,timestamp,activity_publish_uuid",
-});
+function appendTableDeleteButton(tableName: string) {
+  const button = document.createElement("button");
+  button.appendChild(document.createTextNode(`delete ${tableName}`));
+  button.onclick = () => {
+    if (confirm(`PERMANENTLY delete all data in ${tableName}?`)) {
+      db.table(tableName)
+        .clear()
+        .then(() => {
+          console.log(`${tableName} deleted`);
+        })
+        .catch((err) => {
+          console.error(`Could not delete ${tableName}. err: ${err}`);
+        });
+    }
+  };
+  document.body.appendChild(button);
+}
 
-db.activityResults.count().then((totalCount) => {
-  db.activityResults.orderBy("activity_publish_uuid").uniqueKeys((keys) => {
-    const activityCounts = keys.map((key) =>
-      db.activityResults
-        .where("activity_publish_uuid")
-        .equals(key)
-        .count()
-        .then((count) => {
-          return { key: key.toString(), count };
-        }),
-    );
-
-    Promise.all(activityCounts).then((results) => {
-      const p = document.createElement("p");
-      p.innerHTML =
-        "<b>m2c2db activityResults count: " + totalCount + "<b><br/>";
-      document.body.appendChild(p);
-
-      results.forEach((result) => {
-        p.innerHTML = p.innerHTML + result.key + ": " + result.count + "<br/>";
-      });
-
-      const button = document.createElement("button");
-      button.innerHTML = "delete data";
-      button.onclick = () => {
-        if (
-          confirm("PERMANENTLY delete all activity data (activityResults)?")
-        ) {
-          db.activityResults
-            .clear()
-            .then(() => {
-              console.log("activityResults deleted");
-            })
-            .catch((err) => {
-              console.error("Could not delete activityResults. err: " + err);
-            });
-        }
-      };
-      document.body.appendChild(button);
-
-      db.transaction("r", db.tables, () =>
-        Promise.all(
-          db.tables.map((table) =>
-            table.toArray().then((rows) => ({ table: table.name, rows: rows })),
-          ),
-        ).then(([tableRows]) => {
-          const blob = new Blob([JSON.stringify(tableRows)], {
-            type: "application/json",
-          });
-          const p1 = document.createElement("p");
-          const downloadLink = document.createElement("a");
-          downloadLink.setAttribute(
-            "download",
-            `m2c2db-${new Date().toISOString()}.json`,
-          );
-          downloadLink.appendChild(document.createTextNode("download data"));
-          downloadLink.href = `${URL.createObjectURL(blob)}`;
-          p1.appendChild(downloadLink);
-          document.body.appendChild(p1);
-
-          const p2 = document.createElement("p");
-          const viewLink = document.createElement("a");
-          viewLink.appendChild(document.createTextNode("view data"));
-          viewLink.href = `${URL.createObjectURL(blob)}`;
-          p2.appendChild(viewLink);
-          document.body.appendChild(p2);
-        }),
-      );
-    });
+// Inspection/export deliberately rejects v1 without application initialization
+// policy: opening this page must never automatically discard legacy data.
+async function renderDataUtility() {
+  await runExclusiveDatabaseInitialization(LOCAL_DATABASE_NAME, async () => {
+    await inspectDatabaseCompatibility(LOCAL_DATABASE_NAME);
+    await db.open();
   });
+
+  const exportedTables = await exportAllTables(db);
+
+  exportedTables.forEach((tableRows) => {
+    appendParagraph(`${tableRows.table} count: ${tableRows.rows.length}`);
+    appendTableDeleteButton(tableRows.table);
+  });
+
+  // This JSON export does not preserve File bytes from recordFiles. Binary
+  // database export is intentionally unsupported by this utility.
+  // TODO: Consider adding a binary export option that preserves File bytes, e.g., by
+  // creating a zip file containing the JSON export and all File bytes.
+  const blob = new Blob([JSON.stringify(exportedTables)], {
+    type: "application/json",
+  });
+  const objectUrl = URL.createObjectURL(blob);
+  const downloadName = `m2c2db-${new Date().toISOString()}.json`;
+
+  appendLink("download data", objectUrl, downloadName);
+  appendLink("view data", objectUrl);
+}
+
+void renderDataUtility().catch((err) => {
+  console.error(`Could not render data utility. err: ${err}`);
 });

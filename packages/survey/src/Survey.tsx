@@ -12,6 +12,7 @@ import {
   ActivityResultsEvent,
   M2c2KitHelpers,
   M2Error,
+  IKeyValueStore,
 } from "@m2c2kit/core";
 import React from "react";
 import Modal from "react-modal";
@@ -51,6 +52,7 @@ export class Survey implements Activity {
   publishUuid = "";
   studyId?: string;
   studyUuid?: string;
+  keyValueStore?: IKeyValueStore;
   uuid = Uuid.generate();
   private _surveyJson?: unknown;
   beginTimestamp = NaN;
@@ -759,12 +761,19 @@ export class Survey implements Activity {
     newData: ActivityKeyValueData,
     data: ActivityKeyValueData,
   ) {
+    const documentUuid = newData.document_uuid;
+    if (typeof documentUuid !== "string" || !documentUuid.trim()) {
+      throw new M2Error("survey document_uuid must be a nonblank string");
+    }
     const resultsEvent: ActivityResultsEvent = {
       type: M2EventType.ActivityData,
       target: this,
+      documentUuid,
       newData: newData,
+      newFiles: [],
       newDataSchema: {},
       data: data,
+      files: [],
       dataSchema: {},
       dataType: "Survey",
       activityConfiguration: {},

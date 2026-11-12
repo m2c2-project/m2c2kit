@@ -1,6 +1,5 @@
 import { SessionCallbacks } from "./SessionCallbacks";
 import { Activity, ActivityCallbacks } from "@m2c2kit/core";
-import { IDataStore } from "@m2c2kit/core";
 
 export interface SessionOptions {
   /** The activities that compose this session */
@@ -13,8 +12,6 @@ export interface SessionOptions {
   sessionUuid?: string;
   /** URL of session assets folder (which contains wasm binary), if not the default location of "assets" */
   assetsUrl?: string;
-  /** Array of one or more optional databases that implement the IDataStore interface for persisting data. For store item operations, the first data store will be used. */
-  dataStores?: IDataStore[];
   /** The ID of the study (protocol, experiment, or other aggregate) that contains the repeated administrations of these sessions. The ID should be short, url-friendly, human-readable text (no spaces, special characters, or slashes), e.g., `nyc-aging-cohort.` */
   studyId?: string;
   /** The unique identifier (UUID) of the study (protocol, experiment, or other aggregate) that contains the administration of this session. */

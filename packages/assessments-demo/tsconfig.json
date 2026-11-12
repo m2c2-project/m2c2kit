@@ -10,6 +10,7 @@
     { "path": "../assessment-symbol-search" },
     { "path": "../survey" },
     { "path": "../db" },
+    { "path": "../upload" },
     { "path": "../embedding" }
   ],
   "include": ["src"],

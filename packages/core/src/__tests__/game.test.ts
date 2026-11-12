@@ -3,6 +3,8 @@ import { TestHelpers } from "./TestHelpers";
 import {
   Game,
   GameOptions,
+  ActivityLifecycleEvent,
+  ActivityResultsEvent,
   Action,
   Scene,
   Shape,
@@ -11,6 +13,8 @@ import {
   GameParameters,
   FontManager,
   ImageManager,
+  M2Error,
+  Uuid,
 } from "..";
 import { ActionContainer } from "../ActionContainer";
 import { RepeatingActionContainer } from "../RepeatingActionContainer";
@@ -56,7 +60,8 @@ class Game2 extends Game {
     const gameOptions: GameOptions = {
       name: "game2",
       id: "game2",
-      publishUuid: "00000000-0000-0000-0000-000000000000",
+      // different publishUuid than Game1
+      publishUuid: "00000000-9999-0000-0000-000000000000",
       version: "0.1",
       showFps: true,
       width: 400,
@@ -1130,6 +1135,429 @@ describe("addTrialData", () => {
   it("throws error when adding to non-existent variable", () => {
     const t = () => g3.addTrialData("pizzas_eaten", 2);
     expect(t).toThrow();
+  });
+});
+
+describe("DataManager.addTrialFile", () => {
+  beforeEach(async () => {
+    g3 = new Game3();
+    TestHelpers.setupDomAndGlobals();
+    await g3.initialize();
+    await g3.start();
+  });
+  afterEach(() => {
+    TestHelpers.teardownDomAndGlobals({ games: [g3] });
+    g3 = null!;
+  });
+
+  it("stores the original File reference and creates a current trial", () => {
+    const file = new File(["audio"], "response.webm", {
+      type: "audio/webm",
+      lastModified: 123,
+    });
+
+    g3.dataManager.addTrialFile(file);
+
+    expect(g3.dataManager.files).toHaveLength(1);
+    expect(g3.dataManager.files[0].file).toBe(file);
+    expect(g3.data.trials).toHaveLength(1);
+    expect(g3.data.trials[0].document_uuid).toEqual(
+      g3.dataManager.files[0].documentUuid,
+    );
+    expect(g3.data.trials[0].boolean_data).toBeNull();
+  });
+
+  it("generates a unique attachment UUID after validation and preserves it across snapshots and trials", () => {
+    const file = new File(["bytes"], "response.bin", {
+      type: "application/octet-stream",
+    });
+    const generate = jest.spyOn(Uuid, "generate");
+    expect(() =>
+      g3.addTrialFile(new File([], "", { type: "text/plain" })),
+    ).toThrow();
+    expect(generate).not.toHaveBeenCalled();
+    const events: ActivityResultsEvent[] = [];
+    g3.onData((event) => events.push(event));
+    g3.addTrialFile(file);
+    const attachment = g3.dataManager.files[0];
+    expect(Uuid.isValid(attachment.fileUuid)).toBe(true);
+    expect(() => g3.addTrialFile(file)).toThrow();
+    expect(g3.dataManager.files).toHaveLength(1);
+    g3.trialComplete();
+    expect(events[0].newFiles[0]).toBe(attachment);
+    expect(events[0].files[0].fileUuid).toBe(attachment.fileUuid);
+    g3.addTrialFile(file);
+    g3.trialComplete();
+    expect(events[1].newFiles[0].fileUuid).not.toBe(attachment.fileUuid);
+    expect(events[1].newFiles[0].file).toBe(file);
+    expect(events[0].newFiles[0].fileUuid).toBe(attachment.fileUuid);
+    expect(g3.dataManager.getFilesForDocument(attachment.documentUuid)[0]).toBe(
+      attachment,
+    );
+    generate.mockRestore();
+  });
+
+  it("adds later trial data to the trial created by a file", () => {
+    const file = new File(["audio"], "response.webm", {
+      type: "audio/webm",
+    });
+
+    g3.dataManager.addTrialFile(file);
+    const documentUuid = g3.data.trials[0].document_uuid;
+    g3.dataManager.addTrialData("string_data", "response");
+
+    expect(g3.data.trials).toHaveLength(1);
+    expect(g3.data.trials[0].document_uuid).toBe(documentUuid);
+    expect(g3.data.trials[0].string_data).toBe("response");
+  });
+
+  it("creates a file-only trial when no trial schema is configured", () => {
+    g3.options.trialSchema = undefined;
+    const file = new File(["audio"], "response.webm", {
+      type: "audio/webm",
+    });
+
+    g3.dataManager.addTrialFile(file);
+
+    expect(g3.data.trials).toHaveLength(1);
+    expect(g3.data.trials[0].data_type).toBe("trial");
+    expect(g3.data.trials[0].document_uuid).toBe(
+      g3.dataManager.files[0].documentUuid,
+    );
+  });
+
+  it("allows zero-byte files and preserves file order", () => {
+    const firstFile = new File([], "first.txt", { type: "text/plain" });
+    const secondFile = new File(["second"], "second.txt", {
+      type: "text/plain",
+    });
+
+    g3.dataManager.addTrialFile(firstFile);
+    g3.dataManager.addTrialFile(secondFile);
+
+    expect(g3.dataManager.files.map(({ file }) => file)).toEqual([
+      firstFile,
+      secondFile,
+    ]);
+    expect(firstFile.size).toBe(0);
+  });
+
+  it("rejects non-Files, empty names, empty types, and exact duplicates", () => {
+    expect(() =>
+      g3.dataManager.addTrialFile({ name: "not-a-file" } as File),
+    ).toThrow(M2Error);
+    expect(() =>
+      g3.dataManager.addTrialFile(
+        new File(["value"], "", { type: "text/plain" }),
+      ),
+    ).toThrow(M2Error);
+    expect(() =>
+      g3.dataManager.addTrialFile(new File(["value"], "value.txt")),
+    ).toThrow(M2Error);
+
+    const file = new File(["first"], "value.txt", { type: "text/plain" });
+    g3.dataManager.addTrialFile(file);
+    expect(() =>
+      g3.dataManager.addTrialFile(
+        new File(["second"], "value.txt", { type: "text/plain" }),
+      ),
+    ).toThrow(M2Error);
+  });
+
+  it("uses exact, case-sensitive filename matching and allows the name in another trial", () => {
+    g3.dataManager.addTrialFile(
+      new File(["first"], "Photo.jpg", { type: "image/jpeg" }),
+    );
+    g3.dataManager.addTrialFile(
+      new File(["second"], "photo.jpg", { type: "image/jpeg" }),
+    );
+    g3.dataManager.incrementTrialIndex();
+    g3.dataManager.addTrialFile(
+      new File(["third"], "Photo.jpg", { type: "image/jpeg" }),
+    );
+
+    expect(g3.dataManager.files).toHaveLength(3);
+  });
+
+  it("returns a stable, insertion-ordered document snapshot", () => {
+    const firstFile = new File(["first"], "first.txt", { type: "text/plain" });
+    const secondFile = new File(["second"], "second.txt", {
+      type: "text/plain",
+    });
+    g3.dataManager.addTrialFile(firstFile);
+    const documentUuid = g3.dataManager.files[0].documentUuid;
+    const snapshot = g3.dataManager.getFilesForDocument(documentUuid);
+
+    g3.dataManager.addTrialFile(secondFile);
+
+    expect(snapshot.map(({ file }) => file)).toEqual([firstFile]);
+    expect(g3.dataManager.getFilesForDocument(documentUuid)).toEqual([
+      {
+        fileUuid: g3.dataManager.files[0].fileUuid,
+        documentUuid,
+        file: firstFile,
+      },
+      {
+        fileUuid: g3.dataManager.files[1].fileUuid,
+        documentUuid,
+        file: secondFile,
+      },
+    ]);
+  });
+
+  it("clears files when data is initialized", () => {
+    g3.dataManager.addTrialFile(
+      new File(["value"], "value.txt", { type: "text/plain" }),
+    );
+
+    g3.dataManager.initializeData();
+
+    expect(g3.dataManager.files).toEqual([]);
+    expect(g3.dataManager.trialIndex).toBe(0);
+    expect(g3.dataManager.data.trials).toEqual([]);
+  });
+});
+
+describe("Game trial files in result events", () => {
+  beforeEach(async () => {
+    g3 = new Game3();
+    TestHelpers.setupDomAndGlobals();
+    await g3.initialize();
+    await g3.start();
+  });
+  afterEach(() => {
+    TestHelpers.teardownDomAndGlobals({ games: [g3] });
+    g3 = null!;
+  });
+
+  it("emits stable explicit trial/scoring identities matching serialized content", () => {
+    const events: ActivityResultsEvent[] = [];
+    g3.onData((event) => events.push(event));
+    g3.trialComplete();
+    g3.trialComplete();
+    g3.options.scoringSchema = { score: { type: "number" } };
+    g3.addScoringData("score", 42);
+    const scoringId = g3.data.scoring.document_uuid;
+    g3.scoringComplete();
+    g3.scoringComplete();
+    expect(events.map((event) => event.documentUuid)).toEqual([
+      g3.data.trials[0].document_uuid,
+      g3.data.trials[1].document_uuid,
+      scoringId,
+      scoringId,
+    ]);
+    expect(events[0].documentUuid).not.toBe(events[1].documentUuid);
+    for (const event of events) {
+      expect(Uuid.isValid(event.documentUuid)).toBe(true);
+      expect(event.documentUuid).toBe(event.newData.document_uuid);
+      expect(event.newData).not.toHaveProperty("documentUuid");
+    }
+  });
+
+  it("rejects reserved identity schemas and setters before changing capture", () => {
+    expect(
+      () =>
+        new Game({
+          ...g3.options,
+          trialSchema: { document_uuid: { type: "string" } },
+        }),
+    ).toThrow(/reserved/);
+    expect(
+      () =>
+        new Game({
+          ...g3.options,
+          scoringSchema: { document_uuid: { type: "string" } },
+        }),
+    ).toThrow(/reserved/);
+    expect(() =>
+      g3.addTrialSchema({
+        safe_variable: { type: "number" },
+        document_uuid: { type: "string" },
+      }),
+    ).toThrow(/reserved/);
+    expect(g3.options.trialSchema).not.toHaveProperty("safe_variable");
+    expect(() => g3.addTrialData("document_uuid", "replacement")).toThrow(
+      /reserved/,
+    );
+    expect(() => g3.addStaticTrialData("document_uuid", "replacement")).toThrow(
+      /reserved/,
+    );
+    expect(g3.data.trials).toEqual([]);
+    expect(g3.dataManager.staticTrialSchema).toEqual({});
+    g3.options.scoringSchema = { score: { type: "number" } };
+    expect(() =>
+      g3.addScoringData({ score: 42, document_uuid: "replacement" }),
+    ).toThrow(/reserved/);
+    expect(g3.data.scoring).toEqual({});
+    expect(() => g3.addScoringData("document_uuid", "replacement")).toThrow(
+      /reserved/,
+    );
+    expect(g3.data.scoring).toEqual({});
+  });
+
+  it("rejects identity collisions from subsequently modified schemas before resetting existing data", () => {
+    g3.addTrialData("string_data", "saved");
+    const data = g3.data;
+    const originalTrial = { ...data.trials[0] };
+    g3.options.trialSchema!.document_uuid = { type: "string" };
+    expect(() => g3.dataManager.initializeData()).toThrow(/reserved/);
+    expect(g3.data).toBe(data);
+    expect(g3.data.trials).toEqual([originalTrial]);
+    expect(() => g3.addTrialData("string_data", "replacement")).toThrow(
+      /reserved/,
+    );
+    expect(g3.data.trials).toEqual([originalTrial]);
+    delete g3.options.trialSchema!.document_uuid;
+    g3.options.scoringSchema = {
+      score: { type: "number" },
+      document_uuid: { type: "string" },
+    };
+    expect(() => g3.addScoringData("score", 42)).toThrow(/reserved/);
+    expect(g3.data.scoring).toEqual({});
+  });
+
+  it("emits current and cumulative file collections for trial events", () => {
+    const events: ActivityResultsEvent[] = [];
+    g3.onData((event) => events.push(event));
+    const firstFile = new File(["first"], "first.txt", {
+      type: "text/plain",
+    });
+    const secondFile = new File(["second"], "second.txt", {
+      type: "text/plain",
+    });
+
+    g3.addTrialFile(firstFile);
+    g3.addTrialData("string_data", "first");
+    g3.trialComplete();
+
+    const firstEvent = events[0];
+    expect(firstEvent.newData).toBe(g3.data.trials[0]);
+    expect(firstEvent.newFiles).toHaveLength(1);
+    expect(firstEvent.newFiles[0].documentUuid).toBe(
+      firstEvent.newData.document_uuid,
+    );
+    expect(firstEvent.newFiles[0].file).toBe(firstFile);
+    expect(firstEvent.files).toBe(g3.dataManager.files);
+    expect(firstEvent.data).toBe(g3.data);
+
+    g3.addTrialFile(secondFile);
+    g3.addTrialData("string_data", "second");
+    g3.trialComplete();
+
+    const secondEvent = events[1];
+    expect(secondEvent.newData).toBe(g3.data.trials[1]);
+    expect(secondEvent.newFiles).toHaveLength(1);
+    expect(secondEvent.newFiles[0].file).toBe(secondFile);
+    expect(secondEvent.newFiles[0].documentUuid).toBe(
+      secondEvent.newData.document_uuid,
+    );
+    expect(secondEvent.files).toBe(firstEvent.files);
+    expect(secondEvent.files).toHaveLength(2);
+    expect(firstEvent.newFiles).toHaveLength(1);
+  });
+
+  it("completes a file-only trial", () => {
+    const events: ActivityResultsEvent[] = [];
+    g3.onData((event) => events.push(event));
+    const file = new File(["audio"], "response.webm", {
+      type: "audio/webm",
+    });
+
+    g3.addTrialFile(file);
+    g3.trialComplete();
+
+    expect(events).toHaveLength(1);
+    expect(events[0].newData).toBe(g3.data.trials[0]);
+    expect(events[0].newFiles[0].file).toBe(file);
+  });
+
+  it("keeps scoring result file collections empty", () => {
+    let scoringEvent: ActivityResultsEvent | undefined;
+    g3.onData((event) => {
+      if (event.dataType === "Scoring") {
+        scoringEvent = event;
+      }
+    });
+
+    g3.addTrialFile(
+      new File(["audio"], "response.webm", { type: "audio/webm" }),
+    );
+    g3.trialComplete();
+    g3.scoringComplete();
+
+    expect(scoringEvent).toBeDefined();
+    expect(scoringEvent?.newFiles).toEqual([]);
+    expect(scoringEvent?.files).toEqual([]);
+  });
+
+  it("includes cumulative files in end and cancel results", () => {
+    let endEvent: ActivityLifecycleEvent | undefined;
+    let cancelEvent: ActivityLifecycleEvent | undefined;
+    g3.onEnd((event) => {
+      endEvent = event;
+    });
+    g3.onCancel((event) => {
+      cancelEvent = event;
+    });
+    const firstFile = new File(["first"], "first.webm", {
+      type: "audio/webm",
+    });
+    const secondFile = new File(["second"], "second.webm", {
+      type: "audio/webm",
+    });
+
+    g3.addTrialFile(firstFile);
+    g3.trialComplete();
+    g3.addTrialFile(secondFile);
+    g3.trialComplete();
+
+    g3.end();
+    g3.cancel();
+
+    expect(endEvent?.results?.files).toBe(g3.dataManager.files);
+    expect(cancelEvent?.results?.files).toBe(g3.dataManager.files);
+    expect(endEvent?.results?.files).toEqual([
+      {
+        fileUuid: g3.dataManager.files[0].fileUuid,
+        documentUuid: g3.data.trials[0].document_uuid,
+        file: firstFile,
+      },
+      {
+        fileUuid: g3.dataManager.files[1].fileUuid,
+        documentUuid: g3.data.trials[1].document_uuid,
+        file: secondFile,
+      },
+    ]);
+    expect(cancelEvent?.results?.files).toBe(endEvent?.results?.files);
+    expect(endEvent?.results?.data).toBe(g3.data);
+    expect(cancelEvent?.results?.data).toBe(g3.data);
+    expect(endEvent?.results?.dataSchema).toEqual(
+      g3.dataManager.makeGameDataSchema(),
+    );
+    expect(cancelEvent?.results?.dataSchema).toEqual(
+      g3.dataManager.makeGameDataSchema(),
+    );
+    expect(endEvent).not.toHaveProperty("files");
+    expect(cancelEvent).not.toHaveProperty("files");
+  });
+
+  it("keeps GameData, trial JSON, and JSON Schemas file-free", () => {
+    const file = new File(["audio"], "response.webm", {
+      type: "audio/webm",
+    });
+    g3.addTrialFile(file);
+    g3.addTrialData("string_data", "response");
+
+    expect(Object.prototype.hasOwnProperty.call(g3.data, "files")).toBe(false);
+    expect(
+      Object.values(g3.data.trials[0]).some((value) => value instanceof File),
+    ).toBe(false);
+    expect(
+      JSON.stringify(g3.dataManager.makeNewGameDataSchema()),
+    ).not.toContain('"file');
+    expect(JSON.stringify(g3.dataManager.makeGameDataSchema())).not.toContain(
+      '"file',
+    );
   });
 });
 

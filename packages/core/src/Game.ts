@@ -30,7 +30,13 @@ import { Translation } from "./Translation";
 import { LocalizationOptions } from "./LocalizationOptions";
 import { WebColors } from "./WebColors";
 import { CanvasKitHelpers } from "./CanvasKitHelpers";
-import { IDataStore } from "./IDataStore";
+import { IKeyValueStore } from "./IKeyValueStore";
+import { KeyValueStoreScope } from "./KeyValueStoreScope";
+import { KeyValueStoreItemOptions } from "./KeyValueStoreItemOptions";
+import { KeyValueStoreScopeOptions } from "./KeyValueStoreScopeOptions";
+import { KeyValueStoreSetItemOptions } from "./KeyValueStoreSetItemOptions";
+import { ResolvedKeyValueStoreScope } from "./ResolvedKeyValueStoreScope";
+import { StoreValue } from "./StoreValue";
 import { ActivityEvent } from "./ActivityEvent";
 import { ActivityEventListener } from "./ActivityEventListener";
 import { ActivityResults } from "./ActivityResults";
@@ -92,7 +98,7 @@ export class Game implements Activity {
   i18n?: I18n;
   private warmupFunctionQueue = new Array<WarmupFunctionQueue>();
   private warmupFinished = false;
-  private _dataStores?: IDataStore[];
+  private _keyValueStore?: IKeyValueStore;
   private plugins: Array<Plugin> = [];
   additionalParameters?: unknown;
   private _fontManager?: FontManager;
@@ -138,6 +144,14 @@ export class Game implements Activity {
    * @param options - {@link GameOptions}
    */
   constructor(options: GameOptions) {
+    if (
+      "document_uuid" in (options.trialSchema ?? {}) ||
+      "document_uuid" in (options.scoringSchema ?? {})
+    ) {
+      throw new M2Error(
+        "document_uuid is reserved for automatic result identity",
+      );
+    }
     if (!options.id || options.id.trim() === "") {
       throw new M2Error("id is required in GameOptions");
     }
@@ -149,9 +163,10 @@ export class Game implements Activity {
         `Missing or invalid publishUuid in GameOptions. ${providedPublishUuid}To generate a valid UUID, visit a site such as https://www.uuidgenerator.net/version4`,
       );
     }
-    const { parameters, ...optionsWithoutParameters } = options;
+    const { parameters, keyValueStore, ...optionsWithoutParameters } = options;
     this.options = optionsWithoutParameters;
     this.options.parameters = M2c2KitHelpers.sanitizeParameters(parameters);
+    this.keyValueStore = keyValueStore;
     this.name = options.name;
     this.id = options.id;
     this.publishUuid = options.publishUuid;
@@ -594,179 +609,215 @@ export class Game implements Activity {
   }
 
   /**
-   * Adds prefixes to a key to ensure that keys are unique across activities
-   * and studies.
+   * Builds the storage key used for activity-scoped key-value items.
    *
-   * @remarks When a value is saved to the key-value data store, the key must
-   * be prefixed with additional information to ensure that keys are unique.
-   * The prefixes will include the activity id and publish UUID, and possibly
-   * the study id and study UUID, if they are set (this is so that keys are
-   * unique across different studies that might use the same activity).
-   *
-   * @param key - item key to add prefixes to
-   * @returns the item key with prefixes added
+   * @remarks The key includes the activity publish UUID and, when present, the
+   * study UUID, so keys remain unique across studies. The study id is
+   * descriptive only and is not used for uniqueness.
    */
-  private addPrefixesToKey(key: string) {
-    let k = "";
-    if (this.studyId && this.studyUuid) {
-      k = this.studyId.concat(":", this.studyUuid, ":");
-    } else if (this.studyId || this.studyUuid) {
-      throw new M2Error(
-        `study_id and study_uuid must both be set or unset. Values are study_id: ${this.studyId}, study_uuid: ${this.studyUuid}`,
-      );
+  private makeActivityScopedStoreKey(key: string) {
+    const prefixes = new Array<string>();
+    if (this.studyUuid) {
+      prefixes.push(this.studyUuid);
     }
-    return k.concat(this.id.concat(this.id, ":", this.publishUuid, ":", key));
+    prefixes.push(this.publishUuid, key);
+    return prefixes.join(":");
+  }
+
+  private makeGlobalScopedStoreKey(key: string) {
+    const prefixes = new Array<string>();
+    if (this.studyUuid) {
+      prefixes.push(this.studyUuid);
+    }
+    prefixes.push("global", key);
+    return prefixes.join(":");
+  }
+
+  private removeActivityScopedStoreKeyPrefix(key: string) {
+    const prefix = this.makeActivityScopedStoreKey("");
+    return key.startsWith(prefix) ? key.slice(prefix.length) : key;
+  }
+
+  private removeGlobalScopedStoreKeyPrefix(key: string) {
+    const prefix = this.makeGlobalScopedStoreKey("");
+    return key.startsWith(prefix) ? key.slice(prefix.length) : key;
+  }
+
+  private resolveKeyValueStoreScope(
+    scope: KeyValueStoreScope = "activity",
+  ): ResolvedKeyValueStoreScope {
+    if (scope === "global") {
+      return {
+        scope: "global",
+        study_uuid: this.studyUuid ?? null,
+      };
+    }
+
+    return {
+      scope: "activity",
+      study_uuid: this.studyUuid ?? null,
+      activity_publish_uuid: this.publishUuid,
+    };
+  }
+
+  private makeScopedStoreKey(key: string, scope: KeyValueStoreScope) {
+    return scope === "global"
+      ? this.makeGlobalScopedStoreKey(key)
+      : this.makeActivityScopedStoreKey(key);
+  }
+
+  private removeScopedStoreKeyPrefix(key: string, scope: KeyValueStoreScope) {
+    return scope === "global"
+      ? this.removeGlobalScopedStoreKeyPrefix(key)
+      : this.removeActivityScopedStoreKeyPrefix(key);
   }
 
   /**
    * Saves an item to the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
-   *   ...
-   * });
-   * @param key - item key
-   * @param value - item value
-   * @param globalStore - if true, treat the item as "global" and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
-   * @returns key
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - key, value, and optional scope. Scope defaults to "activity".
    */
-  storeSetItem(
-    key: string,
-    value: string | number | boolean | object | undefined | null,
-    globalStore = false,
-  ): Promise<string> {
-    const prefixedKey = globalStore ? key : this.addPrefixesToKey(key);
-    return this.dataStores[0].setItem(
-      prefixedKey,
-      value,
-      globalStore ? "" : this.publishUuid,
-    );
+  storeSetItem(options: KeyValueStoreSetItemOptions): Promise<void> {
+    const scope = options.scope ?? "activity";
+    const resolvedScope = this.resolveKeyValueStoreScope(scope);
+    const scopedKey = this.makeScopedStoreKey(options.key, scope);
+    return this.keyValueStore
+      .setItem({
+        key: scopedKey,
+        value: options.value,
+        scope: resolvedScope,
+      })
+      .then(() => undefined);
   }
 
   /**
    * Gets an item value from the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
-   *   ...
-   * });
-   * @param key - item key
-   * @param globalStore - if true, treat the item as "global" and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - key and optional scope. Scope defaults to "activity".
    * @returns value of the item
    */
-  storeGetItem<T extends string | number | boolean | object | undefined | null>(
-    key: string,
-    globalStore = false,
-  ): Promise<T> {
-    const prefixedKey = globalStore ? key : this.addPrefixesToKey(key);
-    return this.dataStores[0].getItem<T>(prefixedKey);
+  storeGetItem<T extends StoreValue>(
+    options: KeyValueStoreItemOptions,
+  ): Promise<T | undefined> {
+    const scope = options.scope ?? "activity";
+    const scopedKey = this.makeScopedStoreKey(options.key, scope);
+    return this.keyValueStore.getItem<T>(scopedKey);
   }
 
   /**
    * Deletes an item value from the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
-   *   ...
-   * });
-   * @param key - item key
-   * @param globalStore - if true, treat the item as "global" and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - key and optional scope. Scope defaults to "activity".
    */
-  storeDeleteItem(key: string, globalStore = false) {
-    const prefixedKey = globalStore ? key : this.addPrefixesToKey(key);
-    return this.dataStores[0].deleteItem(prefixedKey);
+  storeDeleteItem(options: KeyValueStoreItemOptions) {
+    const scope = options.scope ?? "activity";
+    const scopedKey = this.makeScopedStoreKey(options.key, scope);
+    return this.keyValueStore.deleteItem(scopedKey);
   }
 
   /**
    * Deletes all items from the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
-   *   ...
-   * });
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
    */
-  storeClearItems() {
-    return this.dataStores[0].clearItemsByActivityPublishUuid(this.publishUuid);
+  storeClearItems(options: KeyValueStoreScopeOptions = {}) {
+    return this.keyValueStore.clearItemsByScope(
+      this.resolveKeyValueStoreScope(options.scope),
+    );
   }
 
   /**
    * Returns keys of all items in the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
-   *   ...
-   * });
-   * @param globalStore - if true, treat the item as "global" and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - optional scope. Scope defaults to "activity".
    */
-  storeItemsKeys(globalStore = false) {
-    return this.dataStores[0].itemsKeysByActivityPublishUuid(
-      globalStore ? "" : this.publishUuid,
-    );
+  storeItemsKeys(options: KeyValueStoreScopeOptions = {}) {
+    const scope = options.scope ?? "activity";
+    return this.keyValueStore
+      .itemKeysByScope(this.resolveKeyValueStoreScope(scope))
+      .then((keys) =>
+        keys.map((key) => this.removeScopedStoreKeyPrefix(key, scope)),
+      );
   }
 
   /**
    * Determines if a key exists in the activity's key-value store.
    *
    * @remarks The underlying persistence provider of the key-value store must
-   * have been previously provided in `SessionOptions`.
+   * have been previously provided in `GameOptions`.
    * @example
    * import { LocalDatabase } from "@m2c2kit/db";
-   * const session = new Session({
-   *   dataStores: [new LocalDatabase()]
-   *   ...
-   * });
-   * @param key - item key
-   * @param globalStore - if true, treat the item as "global" and not
-   * associated with a specific activity; global items can be accessed
-   * by any activity. Default is false.
+   * const options: GameOptions = {
+   *   name: "An assessment",
+   *   keyValueStore: new LocalDatabase(),
+   *   // ...
+   * };
+   * @param options - key and optional scope. Scope defaults to "activity".
    * @returns true if the key exists, false otherwise
    */
-  storeItemExists(key: string, globalStore = false) {
-    const prefixedKey = globalStore ? key : this.addPrefixesToKey(key);
-    return this.dataStores[0].itemExists(prefixedKey);
+  storeItemExists(options: KeyValueStoreItemOptions) {
+    const scope = options.scope ?? "activity";
+    const scopedKey = this.makeScopedStoreKey(options.key, scope);
+    return this.keyValueStore.itemExists(scopedKey);
   }
 
-  get dataStores(): IDataStore[] {
-    if (!this._dataStores) {
-      throw new M2Error("dataStores is undefined");
+  get keyValueStore(): IKeyValueStore {
+    if (!this._keyValueStore) {
+      throw new M2Error("keyValueStore is undefined");
     }
-    return this._dataStores;
+    return this._keyValueStore;
   }
 
-  set dataStores(dataStores: IDataStore[]) {
-    this._dataStores = dataStores;
+  set keyValueStore(keyValueStore: IKeyValueStore | undefined) {
+    this._keyValueStore = keyValueStore;
   }
 
-  hasDataStores(): boolean {
-    return (this._dataStores && this._dataStores.length > 0) || false;
+  hasKeyValueStore(): boolean {
+    return this._keyValueStore !== undefined;
   }
 
   private getLocalizationOptionsFromGameParameters() {
@@ -1718,6 +1769,31 @@ export class Game implements Activity {
   }
 
   /**
+   * Associates a file with the current trial.
+   *
+   * @remarks This may be called before or after {@link addTrialData}. Calling
+   * it first initializes the current trial and its automatic metadata. The
+   * same exact filename cannot be added twice to one trial. The filename and
+   * MIME type must be nonempty, and zero-byte files are accepted.
+   * {@link trialComplete} finalizes the association. Calling this method
+   * after {@link trialComplete} associates the file with the next trial.
+   *
+   * A `Blob` returned by a capture API must first be wrapped in a `File`:
+   *
+   * ```ts
+   * const file = new File([audioBlob], "response.webm", {
+   *   type: audioBlob.type || "audio/webm",
+   * });
+   * game.addTrialFile(file);
+   * ```
+   *
+   * @param file - browser File to associate with the current trial
+   */
+  addTrialFile(file: File): void {
+    this.dataManager.addTrialFile(file);
+  }
+
+  /**
    * Adds data to the game's scoring data.
    *
    * @remarks The variable name (or object property names) must be previously
@@ -1751,6 +1827,11 @@ export class Game implements Activity {
    * the trial schema.
    */
   addTrialSchema(schema: TrialSchema): void {
+    if ("document_uuid" in schema) {
+      throw new M2Error(
+        "document_uuid is reserved for automatic result identity",
+      );
+    }
     const keys = Object.keys(schema);
     keys.forEach((key) => {
       if (!this.options.trialSchema) {
@@ -1803,6 +1884,12 @@ export class Game implements Activity {
    * the appropriate time. It is not triggered automatically.
    */
   trialComplete(): void {
+    if ("document_uuid" in this.dataManager.staticTrialSchema) {
+      throw new M2Error(
+        "document_uuid is reserved for automatic result identity",
+      );
+    }
+    this.dataManager.ensureCurrentTrial();
     /**
      * locale and device_metadata might change between or during trials,
      * so update them to reflect their state at the end of the trial.
@@ -1822,17 +1909,27 @@ export class Game implements Activity {
       };
     }
 
+    const completedTrial = this.dataManager.data.trials[this.trialIndex];
+    const documentUuid = completedTrial?.document_uuid;
+    if (typeof documentUuid !== "string" || !documentUuid.trim()) {
+      throw new M2Error("trial document_uuid must be a nonblank string");
+    }
+    const newFiles = this.dataManager.getFilesForDocument(documentUuid);
+
     this.dataManager.incrementTrialIndex();
 
     const resultsEvent: ActivityResultsEvent = {
       type: M2EventType.ActivityData,
       ...M2c2KitHelpers.createFrameUpdateTimestamps(),
       target: this,
+      documentUuid,
       /** newData is only the trial that recently completed */
-      newData: this.dataManager.data.trials[this.trialIndex - 1],
+      newData: completedTrial,
+      newFiles,
       newDataSchema: this.dataManager.makeNewGameDataSchema(),
       /** data is all the data collected so far in the game */
       data: this.dataManager.data,
+      files: this.dataManager.files,
       dataSchema: this.dataManager.makeGameDataSchema(),
       dataType: "Trial",
       activityConfiguration: this.makeGameActivityConfiguration(
@@ -1857,13 +1954,21 @@ export class Game implements Activity {
    * to call this at the appropriate time. It is not triggered automatically.
    */
   scoringComplete(): void {
+    const scoring = this.dataManager.ensureScoringData();
+    const documentUuid = scoring.document_uuid;
+    if (typeof documentUuid !== "string" || !documentUuid.trim()) {
+      throw new M2Error("scoring document_uuid must be a nonblank string");
+    }
     const resultsEvent: ActivityResultsEvent = {
       type: M2EventType.ActivityData,
       ...M2c2KitHelpers.createFrameUpdateTimestamps(),
       target: this,
-      newData: this.dataManager.data.scoring,
+      documentUuid,
+      newData: scoring,
+      newFiles: [],
       newDataSchema: this.dataManager.makeScoringDataSchema(),
       data: this.dataManager.data.scoring,
+      files: [],
       dataSchema: this.dataManager.makeScoringDataSchema(),
       dataType: "Scoring",
       activityConfiguration: this.makeGameActivityConfiguration(
@@ -1959,13 +2064,9 @@ export class Game implements Activity {
    * appropriate time. It is not triggered automatically.
    */
   end(): void {
-    const activityEndEvent: ActivityLifecycleEvent = {
-      target: this,
-      type: M2EventType.ActivityEnd,
-      ...M2c2KitHelpers.createFrameUpdateTimestamps(),
-    };
     const results: ActivityResults = {
       data: this.dataManager.data,
+      files: this.dataManager.files,
       dataSchema: this.dataManager.makeGameDataSchema(),
       dataType: "Trial",
       activityConfiguration: this.makeGameActivityConfiguration(
@@ -1976,7 +2077,13 @@ export class Game implements Activity {
       ),
       activityMetrics: this.gameMetrics,
     };
-    this.raiseActivityEventOnListeners(activityEndEvent, results);
+    const activityEndEvent: ActivityLifecycleEvent = {
+      target: this,
+      type: M2EventType.ActivityEnd,
+      ...M2c2KitHelpers.createFrameUpdateTimestamps(),
+      results,
+    };
+    this.raiseActivityEventOnListeners(activityEndEvent);
   }
 
   /**
@@ -1990,13 +2097,9 @@ export class Game implements Activity {
    * appropriate time. It is not triggered automatically.
    */
   cancel(): void {
-    const activityCancelEvent: ActivityLifecycleEvent = {
-      target: this,
-      type: M2EventType.ActivityCancel,
-      ...M2c2KitHelpers.createFrameUpdateTimestamps(),
-    };
     const results: ActivityResults = {
       data: this.dataManager.data,
+      files: this.dataManager.files,
       dataSchema: this.dataManager.makeGameDataSchema(),
       dataType: "Trial",
       activityConfiguration: this.makeGameActivityConfiguration(
@@ -2007,7 +2110,13 @@ export class Game implements Activity {
       ),
       activityMetrics: this.gameMetrics,
     };
-    this.raiseActivityEventOnListeners(activityCancelEvent, results);
+    const activityCancelEvent: ActivityLifecycleEvent = {
+      target: this,
+      type: M2EventType.ActivityCancel,
+      ...M2c2KitHelpers.createFrameUpdateTimestamps(),
+      results,
+    };
+    this.raiseActivityEventOnListeners(activityCancelEvent);
   }
 
   /**

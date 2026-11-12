@@ -18,12 +18,12 @@
   "scripts": {
     "build": "npm run clean && tsc --build && rolldown -c",
     "clean": "rimraf build dist tsconfig.tsbuildinfo",
-    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/data-calc"
+    "test": "cd ../.. && npx env-cmd -f .env.jest jest --selectProjects @m2c2kit/data-calc --silent"
   },
   "devDependencies": {
     "@m2c2kit/build-helpers": "0.3.33",
     "rimraf": "6.1.3",
-    "rolldown": "1.1.0",
+    "rolldown": "1.1.1",
     "rolldown-plugin-dts": "0.25.2",
     "typescript": "5.9.3"
   },

@@ -85,8 +85,9 @@ export interface CopyAssetsOptions {
  * ```
  *
  * Exception: if the `package` option is specified and it includes
- * `@m2c2kit/db`, `@m2c2kit/survey`, or `@m2c2kit/session`, then the following
+ * `@m2c2kit/upload`, `@m2c2kit/db`, `@m2c2kit/survey`, or `@m2c2kit/session`, then the following
  * assets are copied:
+ * - `@m2c2kit/upload`: `uploaderWorker.js` and `uploaderWorker.min.js`
  * - `@m2c2kit/db`: `data.js` and `data.html`
  * - `@m2c2kit/survey`: assets css folder contents
  * - `@m2c2kit/session`: assets folder contents, except `index.html`
@@ -278,6 +279,9 @@ export function copyAssets(options: CopyAssetsOptions): Plugin {
                */
               await copySessionAssetsExceptIndexHtml(resolvedPackage);
               break;
+            case "@m2c2kit/upload":
+              await copyUploaderAssets(resolvedPackage);
+              break;
             case "@m2c2kit/db":
               await copyDbAssets(resolvedPackage);
               break;
@@ -338,6 +342,18 @@ export function copyAssets(options: CopyAssetsOptions): Plugin {
           path.join(options.outputFolder, extraFile.dest),
         ),
       ),
+    );
+  }
+
+  async function copyUploaderAssets(resolvedPackage: ResolvedPackage) {
+    if (options.verbose) {
+      console.log(
+        `  Copying assets from ${resolvedPackage.packageName} to ${options.outputFolder}.`,
+      );
+    }
+    await cpy(
+      path.join(resolvedPackage.packageJsonDirectory, "dist", "uploaderWorker*.js"),
+      options.outputFolder,
     );
   }
 

@@ -88,9 +88,11 @@ export class I18n {
   }
 
   private async configureInitialLocale() {
-    if (this.game.hasDataStores()) {
-      const locale = await this.game.storeGetItem("locale");
-      const fallbackLocale = await this.game.storeGetItem("fallbackLocale");
+    if (this.game.hasKeyValueStore()) {
+      const locale = await this.game.storeGetItem({ key: "locale" });
+      const fallbackLocale = await this.game.storeGetItem({
+        key: "fallbackLocale",
+      });
       if (typeof locale === "string" && typeof fallbackLocale === "string") {
         this.locale = locale;
         this.fallbackLocale = fallbackLocale;
@@ -162,15 +164,18 @@ export class I18n {
       .forEach((node) => (node.needsInitialization = true));
     this.game.imageManager.reinitializeLocalizedImages();
 
-    if (this.game && this.game.hasDataStores()) {
+    if (this.game && this.game.hasKeyValueStore()) {
       /**
        * Do not await the storeSetItem() calls. We don't need to wait for them
        * to complete before continuing. We'll assume they will complete
        * successfully, and if not, these are just locale preferences, not
        * critical data.
        */
-      this.game.storeSetItem("locale", this.locale);
-      this.game.storeSetItem("fallbackLocale", this.fallbackLocale);
+      this.game.storeSetItem({ key: "locale", value: this.locale });
+      this.game.storeSetItem({
+        key: "fallbackLocale",
+        value: this.fallbackLocale,
+      });
     }
   }
 

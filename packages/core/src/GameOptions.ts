@@ -7,6 +7,7 @@ import { ModuleMetadata } from "./ModuleMetadata";
 import { SoundAsset } from "./SoundAsset";
 import { LocalizationOptions } from "./LocalizationOptions";
 import { ScoringSchema } from "./ScoringSchema";
+import { IKeyValueStore } from "./IKeyValueStore";
 
 /**
  * Options to specify HTML canvas, set game canvas size, and load game assets.
@@ -38,6 +39,8 @@ export interface GameOptions extends LocalizationOptions {
   trialSchema?: TrialSchema;
   /** Schema of scoring data; JSON object where key is variable name, value is data type */
   scoringSchema?: ScoringSchema;
+  /** Optional key-value store used to persist game state or preferences across sessions */
+  keyValueStore?: IKeyValueStore;
   /** Default game parameters; JSON object where key is the game parameter, value is default value */
   parameters?: GameParameters;
   /** Font assets to use. The first element will be the default font */
