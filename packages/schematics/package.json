@@ -29,25 +29,24 @@
   },
   "homepage": "https://m2c2-project.github.io/m2c2kit",
   "dependencies": {
-    "@angular-devkit/core": "^22.0.3",
-    "@angular-devkit/schematics": "^22.0.3",
-    "@schematics/angular": "^22.0.3",
+    "@angular-devkit/core": "^22.2.6",
+    "@angular-devkit/schematics": "^22.2.6",
+    "@schematics/angular": "^22.2.6",
     "archiver": "8.0.0",
-    "es-module-shims": "2.8.1",
+    "es-module-shims": "2.8.4",
     "findup-sync": "5.0.0",
-    "js-beautify": "1.15.4",
-    "tar-stream": "3.2.0"
+    "js-beautify": "2.0.3",
+    "tar-stream": "3.2.2"
   },
   "devDependencies": {
-    "@angular-devkit/schematics-cli": "^22.0.3",
+    "@angular-devkit/schematics-cli": "^22.2.6",
     "@m2c2kit/core": "0.3.37",
     "@m2c2kit/session": "0.3.19",
     "@types/archiver": "8.0.0",
     "@types/js-beautify": "1.14.3",
-    "@types/semver": "7.7.1",
-    "@types/tar-stream": "3.1.4",
+    "@types/semver": "7.8.0",
     "jasmine": "^4.0.0",
-    "semver": "7.8.4",
+    "semver": "7.8.6",
     "typescript": "5.9.3"
   },
   "engines": {

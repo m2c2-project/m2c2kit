@@ -28,7 +28,7 @@ export async function decompressTgzArchive(
         return reject(new Error(`invalid filepath: ${header.name}`));
       }
       const chunks: Buffer[] = [];
-      stream.on("data", (chunk) => chunks.push(chunk));
+      stream.on("data", (chunk) => chunks.push(chunk as Buffer));
       stream.on("end", () => {
         files.push({ filepath: header.name, buffer: Buffer.concat(chunks) });
         next();

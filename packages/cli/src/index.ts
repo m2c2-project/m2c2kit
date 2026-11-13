@@ -2,7 +2,7 @@
 /**
  * The code in this file is adapted from a reference CLI implementation from
  * the Angular devkit repository:
- *   https://github.com/angular/angular-cli/blob/df985bf3d7ef1facc10f365aff221c1bc3582d1a/packages/angular_devkit/schematics_cli/bin/schematics.ts
+ *   https://github.com/angular/angular-cli/blob/8b26efa1ba2b922d459f88add85e7e9a9a1dd9de/packages/angular_devkit/schematics_cli/bin/schematics.ts
  * The license for that code is as follows:
  * @license
  * Copyright Google LLC All Rights Reserved.
@@ -17,7 +17,6 @@ import {
   strings,
 } from "@angular-devkit/schematics";
 import { NodeWorkflow } from "@angular-devkit/schematics/tools/index.js";
-import ansiColors from "ansi-colors";
 import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs, styleText } from "node:util";
@@ -243,7 +242,10 @@ function createLogger(
   stderr: NodeJS.WritableStream,
 ): logging.Logger {
   const logger = new logging.IndentLogger("schematics");
-  const colorLevels: Record<string, (message: string, stream: NodeJS.WritableStream) => string> = {
+  const colorLevels: Record<
+    string,
+    (message: string, stream: NodeJS.WritableStream) => string
+  > = {
     info: (s) => s,
     debug: (s) => s,
     warn: (s, stream) => styleText(["bold", "yellow"], s, { stream }),
@@ -257,7 +259,9 @@ function createLogger(
     }
 
     const output =
-      entry.level === "warn" || entry.level === "fatal" || entry.level === "error"
+      entry.level === "warn" ||
+      entry.level === "fatal" ||
+      entry.level === "error"
         ? stderr
         : stdout;
     const color = colorLevels[entry.level];
@@ -356,14 +360,12 @@ export async function main({
         break;
       case "update":
         loggingQueue.push(
-          // TODO: `as unknown` was necessary during TS 5.9 update. Figure out a long-term solution.
-          `${styleText(["cyan"], "UPDATE")} ${eventPath} (${(event.content as unknown as Buffer).length} bytes)`,
+          `${styleText(["cyan"], "UPDATE")} ${eventPath} (${event.content.byteLength} bytes)`,
         );
         break;
       case "create":
         loggingQueue.push(
-          // TODO: `as unknown` was necessary during TS 5.9 update. Figure out a long-term solution.
-          `${styleText(["green"], "CREATE")} ${eventPath} (${(event.content as unknown as Buffer).length} bytes)`,
+          `${styleText(["green"], "CREATE")} ${eventPath} (${event.content.byteLength} bytes)`,
         );
         break;
       case "delete":
@@ -456,11 +458,10 @@ export async function main({
  * Get usage of the CLI tool.
  */
 function getUsage(): string {
-  const colors = ansiColors.create();
   return `
 m2c2kit CLI
 
-${colors.blue("Commands:")}
+Commands:
   m2 new [name]            Create a new m2c2kit project.  
 
     Arguments:
@@ -577,6 +578,15 @@ function parseOptions(args: string[]): Options {
       }
     } else {
       schematicOptions[camelName] = value;
+    }
+  }
+
+  for (const key of Object.keys(CLI_OPTION_DEFINITIONS)) {
+    const value = values[key];
+    if (value === "true") {
+      values[key] = true;
+    } else if (value === "false") {
+      values[key] = false;
     }
   }
 
