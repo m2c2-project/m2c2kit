@@ -11,11 +11,13 @@ export async function fetchPackage(
   tokenEnvironmentVariable?: string,
 ): Promise<Buffer> {
   try {
+    const token = tokenEnvironmentVariable
+      ? process.env[tokenEnvironmentVariable]?.trim()
+      : undefined;
+
     const response = await fetch(url, {
       headers: {
-        Authorization: tokenEnvironmentVariable
-          ? `Bearer ${process.env[tokenEnvironmentVariable]}`
-          : "",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     });
     if (!response.ok) {
@@ -34,7 +36,7 @@ export async function fetchPackage(
     return Buffer.from(buffer);
   } catch (error: unknown) {
     throw new Error(
-      `Error downloading package tarball from from ${url}: ${(error as Error).message}`,
+      `Error downloading package tarball from from ${url}: ${(error as Error).message}`, { cause: error },
     );
   }
 }

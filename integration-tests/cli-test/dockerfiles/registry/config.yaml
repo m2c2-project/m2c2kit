@@ -70,8 +70,9 @@ uplinks:
 # https://verdaccio.org/docs/configuration#packages
 packages:
   "@m2c2kit/*":
-    access: $anonymous
-    publish: $anonymous
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
 
   "@*/*":
     # scoped packages
@@ -90,8 +91,8 @@ packages:
 
     # Allow all users (including non-authenticated users) to
     # publish and un-publish packages
-    publish: $anonymous
-    unpublish: $anonymous
+    publish: $all
+    unpublish: $all
 
     # if package is not available locally, proxy requests to 'npmjs' registry
     proxy: npmjs

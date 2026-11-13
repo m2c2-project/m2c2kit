@@ -11,16 +11,19 @@ done
 
 npm set registry http://registry:4873/
 
+# Register a temporary test user and capture the real JWT returned by Verdaccio 7
+TOKEN=$(curl -s -X PUT http://registry:4873/-/user/org.couchdb.user:testuser \
+  -H "Content-Type: application/json" \
+  -d '{"name":"testuser","password":"testpassword"}' | node -e "console.log(JSON.parse(require('fs').readFileSync(0, 'utf8')).token)")
+
+npm config set //registry:4873/:_authToken="$TOKEN"
+
 npm install -g @m2c2kit/cli
 
 # m2 new requires git to be configured
 git config --global init.defaultBranch main
 git config --global user.email "ci@example.com"
 git config --global user.name "ci"
-
-# npm requires an authToken header, even if it's not used.
-# see https://github.com/verdaccio/verdaccio/issues/212
-npm config set //registry:4873/:_authToken="none"
 
 m2 new testmodule --module
 cd testmodule

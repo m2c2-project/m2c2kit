@@ -1,9 +1,19 @@
 #!/bin/sh
 cd /usr/src/m2c2kit
 npm set registry http://registry:4873/
-# npm requires an authToken header, even if it's not used.
-# see https://github.com/verdaccio/verdaccio/issues/212
-npm config set //registry:4873/:_authToken="none"
+
+# Wait until Verdaccio is ready
+until curl -sf http://registry:4873/-/ping > /dev/null; do
+  echo "Waiting for Verdaccio..."
+  sleep 1
+done
+
+# Register a temporary test user and capture the real JWT returned by Verdaccio 7
+TOKEN=$(curl -s -X PUT http://registry:4873/-/user/org.couchdb.user:publishuser \
+  -H "Content-Type: application/json" \
+  -d '{"name":"publishuser","password":"testpassword"}' | node -e "console.log(JSON.parse(require('fs').readFileSync(0, 'utf8')).token)")
+
+npm config set //registry:4873/:_authToken="$TOKEN"
 
 npm publish -w @m2c2kit/core &
 npm publish -w @m2c2kit/session &

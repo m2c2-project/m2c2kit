@@ -29,11 +29,13 @@ export async function getNpmPackageMetadata(
 ) {
   const url = `${registryUrl}/${packageName}`;
   try {
+    const token = tokenEnvironmentVariable
+      ? process.env[tokenEnvironmentVariable]?.trim()
+      : undefined;
+
     const response = await fetch(url, {
       headers: {
-        Authorization: tokenEnvironmentVariable
-          ? `Bearer ${process.env[tokenEnvironmentVariable]}`
-          : "",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     });
     if (!response.ok) {
@@ -52,7 +54,7 @@ export async function getNpmPackageMetadata(
     return data;
   } catch (error: unknown) {
     throw new Error(
-      `Error fetching metadata for ${packageName} from ${url}: ${(error as Error).message}`,
+      `Error fetching metadata for ${packageName} from ${url}: ${(error as Error).message}`, { cause: error },
     );
   }
 }
