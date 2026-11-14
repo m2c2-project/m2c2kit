@@ -1,4 +1,4 @@
-import Dexie, { type PromiseExtended } from "dexie";
+import { Dexie, type PromiseExtended } from "dexie";
 import type {
   IKeyValueStore,
   ResolvedKeyValueStoreScope,
