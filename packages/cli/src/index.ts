@@ -16,7 +16,7 @@ import {
   UnsuccessfulWorkflowExecution,
   strings,
 } from "@angular-devkit/schematics";
-import { NodeWorkflow } from "@angular-devkit/schematics/tools/index.js";
+import { NodeWorkflow } from "@angular-devkit/schematics/tools";
 import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs, styleText } from "node:util";

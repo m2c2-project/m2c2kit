@@ -2,8 +2,8 @@ import {
   Rule,
   SchematicContext,
   Tree,
-} from "@angular-devkit/schematics/index.js";
-import { NodePackageInstallTask } from "@angular-devkit/schematics/tasks/index.js";
+} from "@angular-devkit/schematics";
+import { NodePackageInstallTask } from "@angular-devkit/schematics/tasks";
 import {
   NodeDependency,
   NodeDependencyType,

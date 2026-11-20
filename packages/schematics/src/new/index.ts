@@ -13,8 +13,13 @@ import {
   applyTemplates,
   template,
 } from "@angular-devkit/schematics";
-import { RepositoryInitializerTask } from "@angular-devkit/schematics/tasks/index.js";
-import { CommitOptions } from "@angular-devkit/schematics/tasks/repo-init/init-task.js";
+import { RepositoryInitializerTask } from "@angular-devkit/schematics/tasks";
+// We can not longer import CommitOptions from "@angular-devkit/schematics/tasks/repo-init/init-task.js"
+// because it is not exported. Instead, we can use the following type to get the same effect as CommitOptions.
+type CommitOptions = Exclude<
+  ConstructorParameters<typeof RepositoryInitializerTask>[1],
+  boolean | undefined
+>;
 import findup from "findup-sync";
 import fs from "node:fs";
 import path from "node:path";
