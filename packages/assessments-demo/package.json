@@ -41,7 +41,7 @@
     "concurrently": "10.0.7",
     "cross-env": "10.1.0",
     "rimraf": "6.1.4",
-    "rolldown": "1.3.2",
+    "rolldown": "1.3.4",
     "rollup-plugin-livereload": "2.0.5",
     "rollup-plugin-serve": "3.0.0",
     "typescript": "6.0.3"
