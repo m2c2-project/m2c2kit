@@ -259,35 +259,27 @@ export class Button extends Composite implements IText, ButtonOptions {
    * @remarks This is a deep recursive clone (node and children).
    * The uuid property of all duplicated nodes will be newly created,
    * because uuid must be unique.
+   * Background and text children are regenerated from Button options.
+   * Positional constraints anywhere in this subtree prevent duplication.
    *
    * @param newName - optional name of the new, duplicated node. If not
    * provided, name will be the new uuid
    */
   override duplicate(newName?: string): Button {
-    const dest = new Button({
-      ...this.getNodeOptions(),
+    return new Button({
+      ...this.getDuplicateNodeOptions(),
       ...this.getDrawableOptions(),
       ...this.getTextOptions(),
-      size: this.size,
+      size: { ...this.size },
       cornerRadius: this.cornerRadius,
       backgroundColor: this.backgroundColor,
       fontColor: this.fontColor,
       name: newName,
       localize: this.localize,
-      interpolation: JSON.parse(JSON.stringify(this.interpolation)),
+      interpolation: { ...this.interpolation },
       fontName: this.fontName,
-      fontNames: JSON.parse(JSON.stringify(this.fontNames)),
+      fontNames: this.fontNames ? [...this.fontNames] : undefined,
     });
-
-    if (this.children.length > 0) {
-      dest.children = this.children.map((child) => {
-        const clonedChild = child.duplicate();
-        clonedChild.parent = dest;
-        return clonedChild;
-      });
-    }
-
-    return dest;
   }
 
   update(): void {

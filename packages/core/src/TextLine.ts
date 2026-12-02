@@ -7,6 +7,7 @@ import { RgbaColor } from "./RgbaColor";
 import { IText } from "./IText";
 import { TextLineOptions } from "./TextLineOptions";
 import { CanvasKitHelpers } from "./CanvasKitHelpers";
+import { applyPaintOpacity } from "./PaintOpacity";
 import { M2c2KitHelpers } from "./M2c2KitHelpers";
 import { M2Font, M2FontStatus } from "./M2Font";
 import { FontManager } from "./FontManager";
@@ -15,6 +16,13 @@ import { StringInterpolationMap } from "./StringInterpolationMap";
 import { Equal } from "./Equal";
 import { Point } from "./Point";
 import { M2Error } from "./M2Error";
+import { Size } from "./Size";
+import { registerTextLineMeasurement } from "./TextLineMeasurement";
+import {
+  pendingLayoutValue,
+  readyLayoutValue,
+  registerLayoutReadiness,
+} from "./LayoutReadiness";
 
 export class TextLine
   extends M2Node
@@ -25,9 +33,10 @@ export class TextLine
   isText = true;
   // Drawable options
   private _zPosition = 0;
-  //   We don't know TextLine width in advance, so we must text align left,
-  //   and so anchorPoint is (0, .5). (we do know height, which is fontSize)
+  // Keep the existing left anchor and font-size-based vertical geometry.
   private _anchorPoint: Point = { x: 0, y: 0.5 };
+  private _width: number | undefined;
+  private fontCanvasScale = 1;
   // Text options
   private _text = ""; // public getter/setter is below
   private _fontName: string | undefined; // public getter/setter is below
@@ -40,7 +49,8 @@ export class TextLine
   private font?: Font;
   private typeface: Typeface | null = null;
   private tryMissingTranslationPaint = false;
-  private textForDraw = "";
+  private textForDraw?: string;
+  private preparedLocale?: string;
   private fontForDraw?: M2Font;
   private localizedFontSize: number | undefined;
   private localizedFontName: string | undefined;
@@ -57,12 +67,71 @@ export class TextLine
     super(options);
     handleInterfaceOptions(this, options);
 
-    this.size.height = this.localizedFontSize ?? this.fontSize;
-    // width is merely for bounds when checking onTap
-    // TextLine will be drawn without regards to the setting for width
-    // TODO: explore using ShapedText in canvas.drawText(), because
-    // ShapedText will report its own bounds?
-    this.size.width = options.width ?? NaN;
+    this.validateWidth(options.width);
+    this._width = options.width;
+    this._size = { height: this.fontSize, width: options.width ?? NaN };
+    registerLayoutReadiness(this, () => {
+      this.invalidateChangedLocalization();
+      const emptyAutomaticWidth =
+        this.width === undefined && this.textForDraw === "";
+      const width = emptyAutomaticWidth ? 0 : this.size.width;
+      return {
+        width:
+          (this.width === undefined &&
+            this.needsInitialization &&
+            !emptyAutomaticWidth) ||
+          Number.isNaN(width)
+            ? pendingLayoutValue
+            : readyLayoutValue(width),
+        height: this.needsInitialization
+          ? pendingLayoutValue
+          : readyLayoutValue(this.size.height),
+      };
+    });
+    registerTextLineMeasurement(this, () => {
+      const text = this.textForDraw;
+      if (text === undefined) return pendingLayoutValue;
+
+      let width = 0;
+      if (text !== "") {
+        if (this.needsInitialization || !this.font) return pendingLayoutValue;
+        const glyphs = this.font.getGlyphIDs(text);
+        if (!glyphs)
+          throw new M2Error(
+            `TextLine ${this.toString()}: glyph IDs are unavailable`,
+          );
+        const advances = this.font.getGlyphWidths(glyphs);
+        if (
+          !advances ||
+          advances.length !== glyphs.length ||
+          !(this.fontCanvasScale > 0 && Number.isFinite(this.fontCanvasScale))
+        ) {
+          throw new M2Error(
+            `TextLine ${this.toString()}: invalid glyph advance metrics or canvas scale`,
+          );
+        }
+        for (const advance of advances) {
+          if (!(Number.isFinite(advance) && advance >= 0))
+            throw new M2Error(
+              `TextLine ${this.toString()}: glyph advance must be finite and nonnegative`,
+            );
+          width += advance;
+        }
+        width /= this.fontCanvasScale;
+        if (!Number.isFinite(width))
+          throw new M2Error(
+            `TextLine ${this.toString()}: measured width must be finite`,
+          );
+      }
+      return {
+        width,
+        height: this._size.height,
+        publish: () => {
+          this._size.width = width;
+        },
+        discard: () => undefined,
+      };
+    });
 
     this.saveNodeNewEvent();
   }
@@ -73,42 +142,51 @@ export class TextLine
       ...this.getNodeOptions(),
       ...this.getDrawableOptions(),
       ...this.getTextOptions(),
-      width: this.size.width,
+      width: this.width,
     };
   }
 
   override initialize(): void {
+    this.invalidatePreparedText();
     const i18n = this.game.i18n;
+    let textForDraw = this.text;
     this.tryMissingTranslationPaint = false;
+    this.localizedFontSize = undefined;
+    this.localizedFontName = undefined;
+    this.localizedFontNames = [];
     if (i18n && this.localize !== false) {
       const textLocalization = i18n.getTextLocalization(
         this.text,
         this.interpolation,
       );
-      this.textForDraw = textLocalization.text;
+      textForDraw = textLocalization.text;
       this.localizedFontSize = textLocalization.fontSize;
       this.localizedFontName = textLocalization.fontName;
       this.localizedFontNames = textLocalization.fontNames ?? [];
       if (textLocalization.isFallbackOrMissingTranslation) {
         this.tryMissingTranslationPaint = true;
       }
-    } else {
-      this.textForDraw = this.text;
     }
 
     const fontManager = this.game.fontManager;
     this.fontForDraw = this.getRequiredTextLineFont(fontManager);
-    if (this.fontForDraw.status === M2FontStatus.Deferred) {
-      fontManager.prepareDeferredFont(this.fontForDraw);
-      return;
+    if (this.fontForDraw.status === M2FontStatus.Error) {
+      throw new M2Error(
+        `TextLine ${this.toString()}: font "${this.fontForDraw.fontName}" failed to load (${this.fontForDraw.url})`,
+      );
     }
-    if (this.fontForDraw.status === M2FontStatus.Loading) {
-      return;
+    if (this.fontForDraw.status === M2FontStatus.Deferred) {
+      void fontManager.prepareDeferredFont(this.fontForDraw).catch(() => {
+        // The next initialization attempt reports the failed font.
+      });
+    } else if (this.fontForDraw.status !== M2FontStatus.Loading) {
+      this.createFontPaint(i18n);
+      this.createFont(fontManager);
+      this.needsInitialization = false;
     }
 
-    this.createFontPaint(i18n);
-    this.createFont(fontManager);
-    this.needsInitialization = false;
+    this.textForDraw = textForDraw;
+    this.preparedLocale = i18n?.locale;
   }
 
   /**
@@ -129,7 +207,7 @@ export class TextLine
         this.localizedFontNames.length > 1
       ) {
         throw new M2Error(
-          `TextLine supports only one font, but multiple fonts are specified in translation.`,
+          `TextLine ${this.toString()}: supports only one font, but multiple fonts are specified in translation.`,
         );
       }
 
@@ -192,6 +270,58 @@ export class TextLine
       this.typeface,
       (this.localizedFontSize ?? this.fontSize) * m2c2Globals.canvasScale,
     );
+    this.fontCanvasScale = m2c2Globals.canvasScale;
+  }
+
+  private validateWidth(width: number | undefined): void {
+    if (
+      width !== undefined &&
+      !(typeof width === "number" && Number.isFinite(width) && width >= 0)
+    ) {
+      throw new M2Error(
+        `TextLine ${this.toString()}: width must be finite and nonnegative, or undefined for automatic measurement`,
+      );
+    }
+  }
+
+  /** Authored extent; undefined selects automatic glyph-advance measurement. */
+  get width(): number | undefined {
+    return this._width;
+  }
+  set width(width: number | undefined) {
+    this.validateWidth(width);
+    if (this._width === width) return;
+    this._width = width;
+    if (width !== undefined) this._size.width = width;
+    this.savePropertyChangeEvent("width", width);
+  }
+
+  /** Resolved bounds. Authored width writes select explicit mode, even if equal. */
+  override get size(): Size {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const node = this;
+    return {
+      get width() {
+        return node._size.width;
+      },
+      set width(width: number) {
+        node.width = width;
+      },
+      get height() {
+        return node._size.height;
+      },
+      set height(height: number) {
+        if (node._size.height === height) return;
+        node._size.height = height;
+        // Record authored intent only, never an automatic measurement snapshot.
+        node.savePropertyChangeEvent("size", { width: node.width, height });
+      },
+    };
+  }
+  override set size(size: Size) {
+    this.validateWidth(size.width);
+    this.width = size.width;
+    this.size.height = size.height;
   }
 
   get text(): string {
@@ -202,7 +332,7 @@ export class TextLine
       return;
     }
     this._text = text;
-    this.needsInitialization = true;
+    this.invalidatePreparedText();
     this.savePropertyChangeEvent("text", text);
   }
 
@@ -214,7 +344,7 @@ export class TextLine
       return;
     }
     this._fontName = fontName;
-    this.needsInitialization = true;
+    this.invalidatePreparedText();
     this.savePropertyChangeEvent("fontName", fontName);
   }
 
@@ -226,7 +356,7 @@ export class TextLine
       return;
     }
     this._fontColor = fontColor;
-    this.needsInitialization = true;
+    this.invalidatePreparedText();
     this.savePropertyChangeEvent("fontColor", fontColor);
   }
 
@@ -238,7 +368,7 @@ export class TextLine
       return;
     }
     this._fontSize = fontSize;
-    this.needsInitialization = true;
+    this.invalidatePreparedText();
     this.savePropertyChangeEvent("fontSize", fontSize);
   }
 
@@ -259,7 +389,7 @@ export class TextLine
      */
     this._interpolation = interpolation;
     Object.freeze(this._interpolation);
-    this.needsInitialization = true;
+    this.invalidatePreparedText();
     this.savePropertyChangeEvent("interpolation", interpolation);
   }
 
@@ -271,7 +401,7 @@ export class TextLine
       return;
     }
     this._localize = localize;
-    this.needsInitialization = true;
+    this.invalidatePreparedText();
     this.savePropertyChangeEvent("localize", localize);
   }
 
@@ -322,7 +452,8 @@ export class TextLine
 
   override dispose(): void {
     super.dispose();
-    CanvasKitHelpers.Dispose([this.font, this.typeface, this.paint]);
+    // FontManager owns the shared typeface; other live/replayed nodes use it.
+    CanvasKitHelpers.Dispose([this.font, this.paint]);
   }
 
   /**
@@ -337,36 +468,68 @@ export class TextLine
    */
   override duplicate(newName?: string): TextLine {
     const dest = new TextLine({
-      ...this.getNodeOptions(),
+      ...this.getDuplicateNodeOptions(),
       ...this.getDrawableOptions(),
       ...this.getTextOptions(),
-      width: this.size.width,
+      width: this.width,
       name: newName,
     });
-
-    if (this.children.length > 0) {
-      dest.children = this.children.map((child) => {
-        const clonedChild = child.duplicate();
-        clonedChild.parent = dest;
-        return clonedChild;
-      });
-    }
-
+    for (const child of this.children) dest.addChild(child.duplicate());
     return dest;
   }
 
   override update(): void {
+    if (!this.needsInitialization) this.invalidateChangedLocalization();
     super.update();
   }
 
+  private invalidatePreparedText(): void {
+    this.textForDraw = undefined;
+    this.needsInitialization = true;
+  }
+
+  private invalidateChangedLocalization(): void {
+    // Prepared empty text can supply width while its font is still loading.
+    if (
+      this.textForDraw === undefined ||
+      (this.needsInitialization &&
+        (this.width !== undefined || this.textForDraw !== ""))
+    )
+      return;
+    const i18n = this.game.i18n;
+    const current =
+      i18n && this.localize !== false
+        ? i18n.getTextLocalization(this.text, this.interpolation)
+        : {
+            text: this.text,
+            fontSize: undefined,
+            fontName: undefined,
+            fontNames: undefined,
+            isFallbackOrMissingTranslation: false,
+          };
+    if (
+      this.preparedLocale !== i18n?.locale ||
+      current.text !== this.textForDraw ||
+      current.fontSize !== this.localizedFontSize ||
+      current.fontName !== this.localizedFontName ||
+      !Equal.value(current.fontNames ?? [], this.localizedFontNames) ||
+      current.isFallbackOrMissingTranslation !== this.tryMissingTranslationPaint
+    ) {
+      this.invalidatePreparedText();
+    }
+  }
+
   draw(canvas: Canvas): void {
-    if (this.parent && this.text && !this.needsInitialization) {
+    if (this.parent && this.textForDraw && !this.needsInitialization) {
       canvas.save();
       const drawScale = m2c2Globals.canvasScale / this.absoluteScale;
       canvas.scale(1 / drawScale, 1 / drawScale);
       M2c2KitHelpers.rotateCanvasForDrawableNode(canvas, this);
 
-      const x = this.absolutePosition.x * drawScale;
+      const x =
+        (this.absolutePosition.x -
+          this.anchorPoint.x * this.size.width * this.absoluteScale) *
+        drawScale;
       const y =
         (this.absolutePosition.y +
           this.size.height * this.anchorPoint.y * this.absoluteScale) *
@@ -374,13 +537,11 @@ export class TextLine
 
       if (this.paint === undefined || this.font === undefined) {
         throw new M2Error(
-          `in TextLine node ${this}, Paint or Font is undefined.`,
+          `in TextLine node ${this.toString()}, Paint or Font is undefined.`,
         );
       }
 
-      if (this.absoluteAlphaChange !== 0) {
-        this.paint.setAlphaf(this.absoluteAlpha);
-      }
+      applyPaintOpacity(this.paint, this.absoluteAlpha);
 
       canvas.drawText(this.textForDraw, x, y, this.paint, this.font);
       canvas.restore();

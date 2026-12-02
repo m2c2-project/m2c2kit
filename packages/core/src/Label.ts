@@ -23,6 +23,13 @@ import { StringInterpolationMap } from "./StringInterpolationMap";
 import { Equal } from "./Equal";
 import { Point } from "./Point";
 import { M2Error } from "./M2Error";
+import { LayoutResolver } from "./LayoutResolver";
+import { LabelMeasurement, registerLabelMeasurement } from "./LabelMeasurement";
+import {
+  pendingLayoutValue,
+  readyLayoutValue,
+  registerLayoutReadiness,
+} from "./LayoutReadiness";
 
 /** Style segment with styles */
 interface StyleSegment {
@@ -85,6 +92,9 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
   private textAfterLocalization = "";
   private plainText = "";
   private styleSegments: StyleSegment[] = [];
+  private measuredWidth?: number;
+  private measuredExact?: boolean;
+  private paragraphPrepared = false;
 
   /**
    * Single or multi-line text formatted and rendered on the screen.
@@ -96,6 +106,22 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
    */
   constructor(options: LabelOptions = {}) {
     super(options);
+    registerLabelMeasurement(this, (width, exact) =>
+      this.measureParagraph(width, exact),
+    );
+    registerLayoutReadiness(
+      this,
+      () => {
+        const ready = this.fontsReady() && !this.needsInitialization;
+        return {
+          width: ready ? readyLayoutValue(this.size.width) : pendingLayoutValue,
+          height: ready
+            ? readyLayoutValue(this.size.height)
+            : pendingLayoutValue,
+        };
+      },
+      () => this.fontsReady(),
+    );
     handleInterfaceOptions(this, options);
     if (options.horizontalAlignmentMode) {
       this.horizontalAlignmentMode = options.horizontalAlignmentMode;
@@ -126,6 +152,7 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
   }
 
   override initialize(): void {
+    this.paragraphPrepared = false;
     let ckTextAlign: EmbindEnumEntity;
     switch (this.horizontalAlignmentMode) {
       case LabelHorizontalAlignmentMode.Center:
@@ -145,20 +172,12 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
       this.text = "";
     }
 
-    /**
-     * We use a local variable, textColor, rather than this.fontColor, because
-     * because we will override this.fontColor to another color
-     * (missingTranslationFontColor) if the translation is missing. We don't
-     * want to change this.fontColor, because that would be a side effect.
-     */
-    let textColor = this.canvasKit.Color(
-      this.fontColor[0],
-      this.fontColor[1],
-      this.fontColor[2],
-      this.fontColor[3],
-    );
+    let textColor = this.fontColor;
 
     /** Text, including any localization, if provided. */
+    this.localizedFontSize = undefined;
+    this.localizedFontName = undefined;
+    this.localizedFontNames = [];
     const i18n = this.game.i18n;
     if (i18n && this.localize !== false) {
       const textLocalization = i18n.getTextLocalization(
@@ -173,12 +192,7 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
         textLocalization.isFallbackOrMissingTranslation &&
         i18n.missingLocalizationColor
       ) {
-        textColor = this.canvasKit.Color(
-          i18n.missingLocalizationColor[0],
-          i18n.missingLocalizationColor[1],
-          i18n.missingLocalizationColor[2],
-          i18n.missingLocalizationColor[3],
-        );
+        textColor = i18n.missingLocalizationColor;
       }
     } else {
       // if no localization, then textAfterLocalization is the same as the original text
@@ -195,6 +209,11 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
     const fontManager = this.game.fontManager;
     const requiredFonts = this.getRequiredLabelFonts(fontManager);
     requiredFonts.forEach((font) => {
+      if (font.status === M2FontStatus.Error) {
+        throw new M2Error(
+          `Label ${this.toString()}: font "${font.fontName}" failed to load (${font.url})`,
+        );
+      }
       if (font.status === M2FontStatus.Deferred) {
         /**
          * prepareDeferredFont() is async, but we do not await it here. We
@@ -202,7 +221,9 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
          * fonts to be ready. Instead, we will check if the label still needs
          * initialization before we draw the label.
          */
-        fontManager.prepareDeferredFont(font);
+        void fontManager.prepareDeferredFont(font).catch(() => {
+          // The next initialization attempt reports the failed font.
+        });
         return;
       }
     });
@@ -242,11 +263,17 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
       this._fontPaint = new this.canvasKit.Paint();
     }
 
-    this.fontPaint.setColor(textColor);
-    this.fontPaint.setAlphaf(this.absoluteAlpha);
+    this.fontPaint.setColor(
+      this.canvasKit.Color(
+        textColor[0],
+        textColor[1],
+        textColor[2],
+        textColor[3] * this.absoluteAlpha,
+      ),
+    );
     if (this.backgroundColor) {
-      this.backgroundPaint.setColor(this.backgroundColor);
-      this.backgroundPaint.setAlphaf(this.absoluteAlpha);
+      const [r, g, b, a] = this.backgroundColor;
+      this.backgroundPaint.setColor([r, g, b, a * this.absoluteAlpha]);
     } else {
       this.backgroundPaint.setColor(this.canvasKit.Color(0, 0, 0, 0));
     }
@@ -287,51 +314,109 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
       defaultStyle,
     );
 
-    if (this.paragraph) {
-      this.paragraph.delete();
-    }
-    this.paragraph = this.builder.build();
-    const preferredWidth =
-      //this.preferredMaxLayoutWidth ?? this.parentScene.game.canvasCssWidth;
-      this.preferredMaxLayoutWidth ?? m2c2Globals.canvasCssWidth;
+    this.measuredWidth = undefined;
+    this.paragraphPrepared = true;
+    this.needsInitialization = false;
+  }
 
-    let calculatedWidth = preferredWidth;
-    if (preferredWidth === 0 || this.layout.width === 0) {
-      // match parent
-      // TODO: implement match parent on more properties
-      if (this.parent === undefined) {
+  private fontsReady(): boolean {
+    const fonts = this.getRequiredLabelFonts(this.game.fontManager);
+    for (const font of fonts) {
+      if (font.status === M2FontStatus.Error) {
         throw new M2Error(
-          "width is set to match parent, but node has no parent",
+          `Label ${this.toString()}: font "${font.fontName}" failed to load (${font.url})`,
         );
       }
-      const marginStart = this.layout.marginStart ?? 0;
-      const marginEnd = this.layout.marginEnd ?? 0;
-      calculatedWidth = this.parent.size.width - (marginStart + marginEnd);
     }
+    return fonts.every((font) => font.status === M2FontStatus.Ready);
+  }
 
-    this.paragraph.layout(calculatedWidth * m2c2Globals.canvasScale);
-
-    /**
-     * If label has a relative layout, then use the calculated width as the
-     * label's size. Otherwise, we have to do the layout again to find out
-     * the true size of this paragraph: the first paragraph.layout() (above)
-     * computed the longest line length based on the max width constraint given.
-     * We do the layout again with the (now) known longest line length
-     * as the max width constraint. Use Math.ceil() to round up because it
-     * seems like fractional widths are not respected. Now when we call
-     * this.paragraph.getMaxWidth() again, it returns the max width of the
-     * paragraph based on the actual wrapping of the text shown. We need to
-     * know the actual width for proper positioning.
-     */
-    if (preferredWidth === 0 || this.layout.width === 0) {
-      this.size.width = calculatedWidth;
-    } else {
-      this.paragraph.layout(Math.ceil(this.paragraph.getLongestLine()));
-      this.size.width = this.paragraph.getMaxWidth() / m2c2Globals.canvasScale;
+  /** Reflow prepared text only; never initialize, load assets, or emit events. */
+  private measureParagraph(width: number, exact: boolean) {
+    const fontsReady = this.fontsReady();
+    const publishSize = (size: { width: number; height: number }) => {
+      this._size.width = size.width;
+      this._size.height = size.height;
+    };
+    // Zero needs no metrics and never reaches CanvasKit.layout(0).
+    if (width === 0) {
+      return {
+        width: 0,
+        height: 0,
+        publish: () => publishSize({ width: 0, height: 0 }),
+        discard: () => undefined,
+      };
     }
-
-    this.size.height = this.paragraph.getHeight() / m2c2Globals.canvasScale;
-    this.needsInitialization = false;
+    if (this.needsInitialization || !this.paragraphPrepared || !fontsReady) {
+      return pendingLayoutValue;
+    }
+    if (
+      this.measuredWidth === width &&
+      this.measuredExact === exact &&
+      this.paragraph
+    ) {
+      const paragraph = this.paragraph;
+      const size = {
+        width: exact
+          ? width
+          : this.paragraph.getMaxWidth() / m2c2Globals.canvasScale,
+        height: this.paragraph.getHeight() / m2c2Globals.canvasScale,
+      };
+      return {
+        width: size.width,
+        height: size.height,
+        // Lazy: ordinary paragraph layout does not request baseline metrics.
+        get firstLineBaseline() {
+          const line = paragraph.getLineMetricsAt(0);
+          return line ? line.baseline / m2c2Globals.canvasScale : undefined;
+        },
+        publish: () => publishSize(size),
+        discard: () => undefined,
+      };
+    }
+    const paragraph = this.builder?.build();
+    if (!paragraph) {
+      throw new M2Error("Label.measureParagraph: failed to build paragraph");
+    }
+    try {
+      paragraph.layout(width * m2c2Globals.canvasScale);
+      if (!exact) {
+        // CanvasKit reports -FLT_MAX as the longest line of an empty paragraph.
+        // Use prepared plain text so localized/formatting-only text is covered,
+        // while retaining the paragraph's line height at a positive wrap width.
+        paragraph.layout(
+          this.plainText.length === 0
+            ? 0
+            : Math.ceil(paragraph.getLongestLine()),
+        );
+      }
+      const size = {
+        width: exact
+          ? width
+          : paragraph.getMaxWidth() / m2c2Globals.canvasScale,
+        height: paragraph.getHeight() / m2c2Globals.canvasScale,
+      };
+      const result: LabelMeasurement = {
+        width: size.width,
+        height: size.height,
+        get firstLineBaseline() {
+          const line = paragraph.getLineMetricsAt(0);
+          return line ? line.baseline / m2c2Globals.canvasScale : undefined;
+        },
+        publish: () => {
+          this.paragraph?.delete();
+          this.paragraph = paragraph;
+          this.measuredWidth = width;
+          this.measuredExact = exact;
+          publishSize(size);
+        },
+        discard: () => paragraph.delete(),
+      };
+      return result;
+    } catch (error) {
+      paragraph.delete();
+      throw error;
+    }
   }
 
   /**
@@ -368,7 +453,6 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
     const tagPattern = /<\/?([^>]+)>/g;
     let lastIndex = 0;
     let plainIndex = 0;
-    let match: boolean | RegExpExecArray | null = null;
 
     // Calculate line and column for error messages
     const getPosition = (index: number): string => {
@@ -385,7 +469,11 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
       return `line ${line}, column ${column}`;
     };
 
-    while ((match = tagPattern.exec(text)) !== null) {
+    for (
+      let match = tagPattern.exec(text);
+      match !== null;
+      match = tagPattern.exec(text)
+    ) {
       const fullTag = match[0];
       const tagName = match[1];
       const isClosing = fullTag.charAt(1) === "/";
@@ -544,23 +632,14 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
 
         if (segment.styles.has(TAG_NAME.UNDERLINE)) {
           styleModifiers.decoration = this.canvasKit.UnderlineDecoration;
-          styleModifiers.decorationThickness = 1;
-          styleModifiers.decorationStyle = this.canvasKit.DecorationStyle.Solid;
-          styleModifiers.decorationColor = this.fontColor;
         }
 
         if (segment.styles.has(TAG_NAME.STRIKETHROUGH)) {
           styleModifiers.decoration = this.canvasKit.LineThroughDecoration;
-          styleModifiers.decorationThickness = 1;
-          styleModifiers.decorationStyle = this.canvasKit.DecorationStyle.Solid;
-          styleModifiers.decorationColor = this.fontColor;
         }
 
         if (segment.styles.has(TAG_NAME.OVERLINE)) {
           styleModifiers.decoration = this.canvasKit.OverlineDecoration;
-          styleModifiers.decorationThickness = 1;
-          styleModifiers.decorationStyle = this.canvasKit.DecorationStyle.Solid;
-          styleModifiers.decorationColor = this.fontColor;
         }
 
         const numberOfDecorations = [
@@ -572,6 +651,12 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
           throw new M2Error(
             `Label does not support multiple text decorations (underline, overline, or strikethrough) on a single text segment. Text is: ${this.textAfterLocalization}`,
           );
+        }
+        if (numberOfDecorations === 1) {
+          const [r, g, b, a] = this.fontColor;
+          styleModifiers.decorationThickness = 1;
+          styleModifiers.decorationStyle = this.canvasKit.DecorationStyle.Solid;
+          styleModifiers.decorationColor = [r, g, b, a * this.absoluteAlpha];
         }
 
         // Add the styled text segment
@@ -885,23 +970,16 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
    */
   override duplicate(newName?: string): Label {
     const dest = new Label({
-      ...this.getNodeOptions(),
+      ...this.getDuplicateNodeOptions(),
       ...this.getDrawableOptions(),
       ...this.getTextOptions(),
+      fontNames: this.fontNames ? [...this.fontNames] : undefined,
       horizontalAlignmentMode: this.horizontalAlignmentMode,
       preferredMaxLayoutWidth: this.preferredMaxLayoutWidth,
       backgroundColor: this.backgroundColor,
       name: newName,
     });
-
-    if (this.children.length > 0) {
-      dest.children = this.children.map((child) => {
-        const clonedChild = child.duplicate();
-        clonedChild.parent = dest;
-        return clonedChild;
-      });
-    }
-
+    for (const child of this.children) dest.addChild(child.duplicate());
     return dest;
   }
 
@@ -924,7 +1002,13 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
   }
 
   draw(canvas: Canvas): void {
-    if (this.parent && this.text !== "" && !this.needsInitialization) {
+    if (
+      this.parent &&
+      this.text !== "" &&
+      !this.needsInitialization &&
+      this.size.width > 0 &&
+      this.size.height > 0
+    ) {
       canvas.save();
       const drawScale = m2c2Globals.canvasScale / this.absoluteScale;
       canvas.scale(1 / drawScale, 1 / drawScale);
@@ -973,10 +1057,19 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
      * warm it up because a label uses word wrapping, and that
      * would not yet have been calculated
      */
-    if (Object.keys(this.layout).length !== 0) {
+    if (
+      Object.keys(this.layout).length !== 0 ||
+      this.preferredMaxLayoutWidth === 0
+    ) {
       return;
     }
+    LayoutResolver.validateInputs(this);
     this.initialize();
+    const measured = this.measureParagraph(
+      this.preferredMaxLayoutWidth ?? m2c2Globals.canvasCssWidth,
+      false,
+    );
+    if ("publish" in measured) measured.publish();
     if (!this.paragraph) {
       throw new M2Error(
         `warmup Label node ${this.toString()}: paragraph is undefined`,

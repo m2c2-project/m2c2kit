@@ -6,6 +6,8 @@ export enum M2NodeType {
   TextLine = "TextLine",
   Shape = "Shape",
   Composite = "Composite",
+  Guideline = "Guideline",
+  Barrier = "Barrier",
   SoundPlayer = "SoundPlayer",
   SoundRecorder = "SoundRecorder",
 }

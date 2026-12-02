@@ -1,3 +1,8 @@
+.turbo
+**/.turbo
+node_modules
+coverage
+**/coverage
 **/node_modules/
 **/build
 **/dist

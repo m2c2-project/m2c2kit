@@ -20,6 +20,8 @@ import {
 } from "./Transition";
 import { M2NodeEvent } from "./M2NodeEvent";
 import { PendingScreenshot } from "./PendingScreenshot";
+import { resolveSceneLayout } from "./SceneLayout";
+import { runLifecycleTraversal } from "./NodeLifecycle";
 
 export class SceneManager {
   private game: Game;
@@ -49,10 +51,19 @@ export class SceneManager {
    * Updates all active scenes and their children.
    */
   updateScenes() {
-    this.scenes
-      .filter((scene) => scene._active)
-      .forEach((scene) => scene.update());
-    this.freeNodesScene.update();
+    runLifecycleTraversal(() => {
+      this.scenes
+        .filter((scene) => scene._active)
+        .forEach((scene) => scene.update());
+      this.freeNodesScene.update();
+    });
+  }
+
+  /** Refresh inputs changed by after-update plugins without lifecycle work. */
+  reconcileLayout(): void {
+    for (const scene of this.scenes.filter((scene) => scene._active))
+      resolveSceneLayout(scene);
+    resolveSceneLayout(this.freeNodesScene);
   }
 
   /**
@@ -118,7 +129,7 @@ export class SceneManager {
         this.scenes = this.scenes.filter((s) => s !== scene);
       } else {
         throw new M2Error(
-          `cannot remove scene ${scene} from game because the scene is not currently added to the game`,
+          `cannot remove scene ${scene.toString()} from game because the scene is not currently added to the game`,
         );
       }
     } else {
@@ -160,7 +171,7 @@ export class SceneManager {
     } else {
       if (!this.scenes.some((scene_) => scene_ === scene)) {
         throw new M2Error(
-          `scene ${scene} exists, but it has not been added to the game object`,
+          `scene ${scene.toString()} exists, but it has not been added to the game object`,
         );
       }
       incomingScene = scene;
@@ -544,7 +555,9 @@ export class SceneManager {
             sh === undefined
           ) {
             // should never get here because this case is 0 missing parameters
-            reject("missing values in arguments for takeScreenshot()");
+            reject(
+              new M2Error("missing values in arguments for takeScreenshot()"),
+            );
             return;
           }
           this.pendingScreenshot = {
@@ -562,7 +575,9 @@ export class SceneManager {
         }
         default: {
           reject(
-            "Exactly 0 or 4 arguments must be supplied to takeScreenshot()",
+            new M2Error(
+              "Exactly 0 or 4 arguments must be supplied to takeScreenshot()",
+            ),
           );
         }
       }

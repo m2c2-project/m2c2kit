@@ -7,6 +7,7 @@ import { RgbaColor } from "./RgbaColor";
 import { SceneOptions } from "./SceneOptions";
 import { Game } from "./Game";
 import { CanvasKitHelpers } from "./CanvasKitHelpers";
+import { applyPaintOpacity } from "./PaintOpacity";
 import { M2c2KitHelpers } from "./M2c2KitHelpers";
 import { M2NodeEvent } from "./M2NodeEvent";
 import { CallbackOptions } from "./CallbackOptions";
@@ -15,6 +16,8 @@ import { Point } from "./Point";
 import { M2KeyboardEvent } from "./M2KeyboardEvent";
 import { M2EventType } from "./M2Event";
 import { M2Error } from "./M2Error";
+import { resolveSceneLayout } from "./SceneLayout";
+import { isLayoutDrawable } from "./LayoutReadiness";
 
 export class Scene extends M2Node implements IDrawable, SceneOptions {
   readonly type = M2NodeType.Scene;
@@ -85,7 +88,7 @@ export class Scene extends M2Node implements IDrawable, SceneOptions {
    */
   get game(): Game {
     if (this._game === undefined) {
-      throw new M2Error(`Scene ${this} has not been added to a game.`);
+      throw new M2Error(`Scene ${this.toString()} has not been added to a game.`);
     }
     return this._game;
   }
@@ -159,21 +162,13 @@ export class Scene extends M2Node implements IDrawable, SceneOptions {
    */
   override duplicate(newName?: string): Scene {
     const dest = new Scene({
-      ...this.getNodeOptions(),
+      ...this.getDuplicateNodeOptions(),
       ...this.getDrawableOptions(),
       backgroundColor: this.backgroundColor,
       name: newName,
     });
+    for (const child of this.children) dest.addChild(child.duplicate());
     dest.game = this.game;
-
-    if (this.children.length > 0) {
-      dest.children = this.children.map((child) => {
-        const clonedChild = child.duplicate();
-        clonedChild.parent = dest;
-        return clonedChild;
-      });
-    }
-
     return dest;
   }
 
@@ -254,9 +249,14 @@ export class Scene extends M2Node implements IDrawable, SceneOptions {
 
   override update(): void {
     super.update();
+    resolveSceneLayout(this);
   }
 
   draw(canvas: Canvas): void {
+    if (!isLayoutDrawable(this)) {
+      this.drawChildren(canvas);
+      return;
+    }
     // Except for its children, a scene itself only draws a background rectangle to "clear" the screen
     // Due to transition animations, this background rectangle may be beyond the viewable canvas bounds
     canvas.save();
@@ -265,12 +265,10 @@ export class Scene extends M2Node implements IDrawable, SceneOptions {
     M2c2KitHelpers.rotateCanvasForDrawableNode(canvas, this);
 
     if (!this.backgroundPaint) {
-      throw new M2Error(`in Scene ${this}, background paint is undefined.`);
+      throw new M2Error(`in Scene ${this.toString()}, background paint is undefined.`);
     }
 
-    if (this.absoluteAlphaChange !== 0) {
-      this.backgroundPaint.setAlphaf(this.absoluteAlpha);
-    }
+    applyPaintOpacity(this.backgroundPaint, this.absoluteAlpha);
 
     canvas.drawRect(
       [
@@ -295,7 +293,7 @@ export class Scene extends M2Node implements IDrawable, SceneOptions {
     const drawScale = m2c2Globals.canvasScale / this.absoluteScale;
     canvas.scale(1 / drawScale, 1 / drawScale);
     if (!this.backgroundPaint) {
-      throw new M2Error(`in Scene ${this}, background paint is undefined.`);
+      throw new M2Error(`in Scene ${this.toString()}, background paint is undefined.`);
     }
     canvas.drawRect(
       [

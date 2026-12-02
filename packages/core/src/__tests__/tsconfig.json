@@ -1,7 +1,16 @@
 {
   "extends": "../../../../tsconfig.base.json",
   "references": [{ "path": "../.." }],
+  "include": [".", "../../../addons/src", "../../../session/src"],
+  "exclude": [
+    "browser",
+    "../../../addons/src/__tests__",
+    "../../../session/src/__tests__"
+  ],
   "compilerOptions": {
-    "types": ["jest", "node"]
+    "types": ["jest", "node"],
+    "paths": {
+      "@m2c2kit/*": ["../../../*/src"]
+    }
   }
 }

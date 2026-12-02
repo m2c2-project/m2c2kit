@@ -11,11 +11,17 @@ import { SvgStringPath } from "./SvgStringPath";
 import { RectOptions } from "./RectOptions";
 import { ShapeType } from "./ShapeType";
 import { CanvasKitHelpers } from "./CanvasKitHelpers";
+import { applyPaintOpacity } from "./PaintOpacity";
 import { M2c2KitHelpers } from "./M2c2KitHelpers";
 import { Equal } from "./Equal";
 import { Size } from "./Size";
 import { Point } from "./Point";
 import { M2Error } from "./M2Error";
+import {
+  pendingLayoutValue,
+  readyLayoutValue,
+  registerLayoutReadiness,
+} from "./LayoutReadiness";
 
 export class Shape extends M2Node implements IDrawable, ShapeOptions {
   readonly type = M2NodeType.Shape;
@@ -46,6 +52,7 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
 
   private svgPathRequestedWidth?: number;
   private svgPathRequestedHeight?: number;
+  private measuredSvgPathString?: string;
   private svgPathScaleForResizing = 1;
   private svgPathWidth = 0;
   private svgPathHeight = 0;
@@ -163,14 +170,49 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
     }
     if (options.strokeColor && !options.lineWidth) {
       console.warn(
-        `warning: for node ${this}, strokeColor = ${options.strokeColor} but lineWidth is non-zero. In normal usage, both would be set or both would be undefined.`,
+        `warning: for node ${this.toString()}, strokeColor = ${options.strokeColor.toString()} but lineWidth is non-zero. In normal usage, both would be set or both would be undefined.`,
       );
     }
     if (options.strokeColor === undefined && options.lineWidth) {
       console.warn(
-        `warning: for node ${this}, lineWidth = ${options.lineWidth} but strokeColor is undefined. In normal usage, both would be set or both would be undefined.`,
+        `warning: for node ${this.toString()}, lineWidth = ${options.lineWidth} but strokeColor is undefined. In normal usage, both would be set or both would be undefined.`,
       );
     }
+
+    // A paint change in afterUpdate sets needsInitialization before the final
+    // layout pass. The default size check treats that flag as pending, so
+    // followers that depend on this shape's bounds can disappear for a frame.
+    // Supply known bounds during the paint rebuild. SVGs with a changed path
+    // wait for a fresh measurement.
+    registerLayoutReadiness(this, () => {
+      const radius = this.circleOfRadius;
+      if (this.shapeType === ShapeType.Circle && radius !== undefined) {
+        const diameter = readyLayoutValue(radius * 2);
+        return { width: diameter, height: diameter };
+      }
+
+      let sizeReady = !this.needsInitialization;
+      if (this.shapeType === ShapeType.Rectangle) {
+        sizeReady = true;
+      } else if (
+        this.shapeType === ShapeType.Path &&
+        this.shapeIsSvgStringPath()
+      ) {
+        // In-place edits take effect when initialization next reads the path.
+        sizeReady =
+          this.measuredSvgPathString !== undefined &&
+          (!this.needsInitialization ||
+            this.svgPathString === this.measuredSvgPathString);
+      }
+      if (!sizeReady) {
+        return { width: pendingLayoutValue, height: pendingLayoutValue };
+      }
+      const { width, height } = this.size;
+      return {
+        width: readyLayoutValue(width),
+        height: readyLayoutValue(height),
+      };
+    });
 
     this.saveNodeNewEvent();
   }
@@ -199,9 +241,7 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
   override initialize(): void {
     if (this.shapeType === ShapeType.Path) {
       if (this.shapeIsSvgStringPath()) {
-        const pathString =
-          (this.path as SvgStringPath).pathString ??
-          (this.path as SvgStringPath).svgPathString;
+        const pathString = this.svgPathString;
         if (!pathString) {
           throw new M2Error("SVG Path string is null/undefined");
         }
@@ -234,6 +274,7 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
 
         this.size.width = this.svgPathWidth * this.svgPathScaleForResizing;
         this.size.height = this.svgPathHeight * this.svgPathScaleForResizing;
+        this.measuredSvgPathString = pathString;
 
         this.svgPreviousAbsoluteX = 0;
         this.svgPreviousAbsoluteY = 0;
@@ -367,7 +408,7 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
    */
   override duplicate(newName?: string): Shape {
     const dest = new Shape({
-      ...this.getNodeOptions(),
+      ...this.getDuplicateNodeOptions(),
       ...this.getDrawableOptions(),
       shapeType: this.shapeType,
       circleOfRadius: this.circleOfRadius,
@@ -378,15 +419,7 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
       lineWidth: this.lineWidth,
       name: newName,
     });
-
-    if (this.children.length > 0) {
-      dest.children = this.children.map((child) => {
-        const clonedChild = child.duplicate();
-        clonedChild.parent = dest;
-        return clonedChild;
-      });
-    }
-
+    for (const child of this.children) dest.addChild(child.duplicate());
     return dest;
   }
 
@@ -400,18 +433,10 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
     canvas.scale(1 / drawScale, 1 / drawScale);
     M2c2KitHelpers.rotateCanvasForDrawableNode(canvas, this);
 
-    /**
-     * Not all paints may be used, and thus some paints may not be initialized,
-     * so we reference the backing field.
-     */
-    if (this.absoluteAlphaChange !== 0) {
-      this.applyAlphaToPaints(this.absoluteAlpha, [
-        this._fillColorPaintAntialiased,
-        this._fillColorPaintNotAntialiased,
-        this._strokeColorPaintAntialiased,
-        this._strokeColorPaintNotAntialiased,
-      ]);
-    }
+    applyPaintOpacity(this._fillColorPaintAntialiased, this.absoluteAlpha);
+    applyPaintOpacity(this._fillColorPaintNotAntialiased, this.absoluteAlpha);
+    applyPaintOpacity(this._strokeColorPaintAntialiased, this.absoluteAlpha);
+    applyPaintOpacity(this._strokeColorPaintNotAntialiased, this.absoluteAlpha);
 
     if (this.shapeIsM2Path()) {
       this.drawPathFromM2Path(canvas);
@@ -431,17 +456,6 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
 
     canvas.restore();
     super.drawChildren(canvas);
-  }
-
-  private applyAlphaToPaints(
-    alpha: number,
-    paints: (Paint | undefined)[],
-  ): void {
-    paints.forEach((paint) => {
-      if (paint) {
-        paint.setAlphaf(alpha);
-      }
-    });
   }
 
   private drawPathFromM2Path(canvas: Canvas) {
@@ -491,6 +505,7 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
               paint.setStrokeWidth(lineWidth * m2c2Globals.canvasScale);
               this.colorfulPathPaints.set(paintKey, paint);
             }
+            applyPaintOpacity(paint, this.absoluteAlpha);
             if (lp < linePresentations.length - 1) {
               lp++;
             }
@@ -643,6 +658,11 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
     );
   }
 
+  private get svgPathString(): string | undefined {
+    const path = this.path as SvgStringPath | undefined;
+    return path?.pathString ?? path?.svgPathString;
+  }
+
   private shapeIsSvgStringPath() {
     return (
       (this.path as SvgStringPath)?.pathString !== undefined ||
@@ -688,14 +708,17 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
   }
 
   private drawCircleWithCanvasKit(canvas: Canvas, paint: Paint): void {
-    if (!this.circleOfRadius) {
+    const radius = this.circleOfRadius;
+    if (!radius) {
       return;
     }
     const drawScale = m2c2Globals.canvasScale / this.absoluteScale;
-    const cx = this.absolutePosition.x * drawScale;
-    const cy = this.absolutePosition.y * drawScale;
-    const radius = this.circleOfRadius * this.absoluteScale * drawScale;
-    canvas.drawCircle(cx, cy, radius, paint);
+    const scaledRadius = radius * this.absoluteScale;
+    const { xMin, yMin } =
+      M2c2KitHelpers.calculateNodeAbsoluteBoundingBox(this);
+    const cx = (xMin + scaledRadius) * drawScale;
+    const cy = (yMin + scaledRadius) * drawScale;
+    canvas.drawCircle(cx, cy, scaledRadius * drawScale, paint);
   }
 
   private drawRectangleWithCanvasKit(canvas: Canvas, paint: Paint): void {
@@ -896,6 +919,7 @@ export class Shape extends M2Node implements IDrawable, ShapeOptions {
       return;
     }
     this._path = path;
+    this.measuredSvgPathString = undefined;
     this.needsInitialization = true;
     this.savePropertyChangeEvent("path", path);
   }

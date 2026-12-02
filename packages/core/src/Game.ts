@@ -44,7 +44,7 @@ import { CallbackOptions } from "./CallbackOptions";
 import { ActivityLifecycleEvent } from "./ActivityLifecycleEvent";
 import { ActivityResultsEvent } from "./ActivityResultsEvent";
 import { M2c2KitHelpers } from "./M2c2KitHelpers";
-import { Plugin } from "./Plugin";
+import { Plugin, LayoutValidationContext } from "./Plugin";
 import { FontManager } from "./FontManager";
 import { ImageManager } from "./ImageManager";
 import { SoundManager } from "./SoundManager";
@@ -313,9 +313,9 @@ export class Game implements Activity {
    * @internal For m2c2kit library use only
    *
    * @param game - game to resolve base URLs for
-   * @returns base URLs for game assets and CanvasKit wasm binary
+   * @returns a promise that resolves to base URLs for game assets and the CanvasKit wasm binary
    */
-  async resolveGameBaseUrls(game: Game) {
+  async resolveGameBaseUrls(game: Game): Promise<GameBaseUrls> {
     let moduleUrl: string | undefined;
     let isImportedModule = false;
 
@@ -388,7 +388,7 @@ export class Game implements Activity {
     return {
       assets: assetsBaseUrl,
       canvasKitWasm: canvasKitWasmBaseUrl,
-    } as GameBaseUrls;
+    };
   }
 
   private async configureI18n(localizationOptions: LocalizationOptions) {
@@ -400,7 +400,11 @@ export class Game implements Activity {
     this.eventStore.addEvent({
       type: "I18nDataReadyEvent",
       target: this.i18n,
-      localizationOptions: localizationOptions,
+      localizationOptions: {
+        ...localizationOptions,
+        locale: this.i18n.locale,
+        fallbackLocale: this.i18n.fallbackLocale,
+      },
       ...M2c2KitHelpers.createFrameUpdateTimestamps(),
     } as I18nDataReadyEvent);
   }
@@ -878,8 +882,7 @@ export class Game implements Activity {
     const sanitizedParams =
       M2c2KitHelpers.sanitizeParameters(additionalParameters);
     const { parameters } = this.options;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    Object.keys(sanitizedParams as any).forEach((key) => {
+    Object.keys(sanitizedParams).forEach((key) => {
       /**
        * The parameter "diagnostics" is a special case. It is for setting the
        * diagnostics reporting, and it will not be added to the game's
@@ -948,13 +951,11 @@ export class Game implements Activity {
           `game ${
             this.options.name
           } does not have a parameter named ${key}. attempt to set parameter ${key} to value ${
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (sanitizedParams as any)[key]
+            (sanitizedParams)[key]
           } will be ignored`,
         );
       } else if (this.options.parameters && this.options.parameters[key]) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const providedValue = (sanitizedParams as any)[key];
+        const providedValue = (sanitizedParams)[key];
         let value;
         if (
           this.options.parameters[key].type !== undefined &&
@@ -981,8 +982,7 @@ export class Game implements Activity {
       }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (this.additionalParameters as { [key: string]: any })[key] =
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (sanitizedParams as any)[key];
+        (sanitizedParams)[key];
     });
   }
 
@@ -1236,8 +1236,13 @@ export class Game implements Activity {
     this.setupInputManager();
 
     if (this.isDynamicSizingEnabled) {
-      this.canvasContainer =
-        this.htmlCanvas?.parentElement ?? (this.htmlCanvas as HTMLElement);
+      this.canvasContainer = this.htmlCanvas?.parentElement ?? this.htmlCanvas;
+
+      if (!this.canvasContainer) {
+        throw new M2Error(
+          "canvasContainer is undefined. Cannot observe canvas container for resize events.",
+        );
+      }
 
       this.resizeObserver = new ResizeObserver(() => {
         this.handleResize();
@@ -2050,7 +2055,7 @@ export class Game implements Activity {
       description: `activity configuration from the assessment ${this.name}`,
       type: "object",
       properties: result,
-    } as JsonSchema;
+    };
   }
 
   /**
@@ -2634,6 +2639,21 @@ export class Game implements Activity {
     this.executeBeforeUpdatePlugins();
     this.sceneManager.updateScenes();
     this.executeAfterUpdatePlugins();
+    this.sceneManager.reconcileLayout();
+  }
+
+  /** @internal Validate every geometry pass, including disabled plugins. */
+  validateLayout(context: LayoutValidationContext): undefined {
+    for (const plugin of this.plugins) {
+      const result: unknown = plugin.validateLayout?.(context);
+      if (result !== undefined) {
+        // Observe any rejection before reporting the synchronous contract error.
+        void Promise.resolve(result).catch(() => undefined);
+        throw new M2Error(
+          `Plugin "${plugin.id}" validateLayout() must return undefined. Throw an M2Error synchronously to reject the layout pass.`,
+        );
+      }
+    }
   }
 
   /**

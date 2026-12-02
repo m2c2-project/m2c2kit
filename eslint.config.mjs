@@ -80,6 +80,15 @@ export default defineConfig([
       globals: globals.serviceworker,
     },
   },
+  {
+    files: ["packages/*/src/__tests__/browser/**/*.mjs"],
+    languageOptions: {
+      globals: {
+        ...globals.nodeBuiltin,
+        ...globals.browser,
+      },
+    },
+  },  
 
   // Enable TypeScript projectService ONLY on .ts / .tsx files
   {

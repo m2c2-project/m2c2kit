@@ -8,7 +8,11 @@ export interface M2NodeOptions {
   position?: Point;
   /** Scale of the node. Default is 1.0 */
   scale?: number;
-  /** Opacity of the node. 0 is fully transparent, 1 is fully opaque. Default is 1.0. Alpha has multiplicative inheritance. For example, if the node's parent is alpha .5 and this node's is alpha .4, then the node will appear with alpha .2. */
+  /**
+   * Opacity multiplier for the node. The default of 1 preserves authored
+   * transparency, and 0 makes the node fully transparent. The node's opacity
+   * and its ancestors' opacities multiply the authored alpha.
+   */
   alpha?: number;
   /** Rotation of the node around the Z axis. Unit is radians. Default is 0 (no rotation). zRotation has inheritance. In addition to this node's zRotation, all ancestors' zRotations will be applied. */
   zRotation?: number;

@@ -3,9 +3,28 @@ import { M2Node } from "./M2Node";
 /**
  * Constraints for defining relative layouts.
  *
- * @remarks FOR INTERNAL USE ONLY
+ * Targets must be attached in the same scene. Eligible targets may be under
+ * different ordinary parents; actual geometry cycles throw. Composite outer
+ * bounds are public, while their descendants are private to that composite.
+ * Draggable nodes may be targets but cannot own positional relationships.
+ * Strings resolve by UUID first, then by an
+ * unambiguous parent/sibling name, then by an unambiguous scene-wide name.
+ * Ambiguous names and unsupported target relationships throw on update.
+ * Start/end mean physical left/right; no RTL mirroring is performed.
+ * Each focal edge accepts one relationship; opposing edges are allowed.
+ * Bias values must be finite and in [0,1]. Unknown constraint keys throw.
  */
 export interface Constraints {
+  /**
+   * Align this Label's measured first-line alphabetic baseline with another
+   * Label's baseline. Fonts and wrapping determine the baseline automatically.
+   * Cannot be combined with top/bottom constraints on this Label. Top/bottom
+   * margins and verticalBias do not offset baseline alignment. Pending fonts
+   * defer placement; a ready paragraph without a first line (including empty
+   * or formatting-only text), or zero wrapping width, has no usable baseline
+   * and throws when participating in this relationship. TextLine is unsupported.
+   */
+  baselineToBaselineOf?: M2Node | string;
   /** Constrain the top (vertical axis) of this node to the top of the specified node. The tops of both will appear at the same vertical location */
   topToTopOf?: M2Node | string;
   /** Constrain the top (vertical axis) of this node to the bottom of the specified node. This node will appear immediately below the specified node */

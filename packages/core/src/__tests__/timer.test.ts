@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/ban-ts-comment */
 import { Timer } from "..";
 import { TestHelpers } from "./TestHelpers";
 

@@ -21,6 +21,8 @@ export class ImageManager {
   private scale?: number;
   private game: Game;
   private baseUrls: GameBaseUrls;
+  private readonly loadGenerations = new WeakMap<M2Image, number>();
+  private readonly cachedDataUrlSources = new WeakMap<M2Image, string>();
   missingLocalizationImagePaint?: Paint;
 
   constructor(game: Game, baseUrls: GameBaseUrls) {
@@ -101,7 +103,7 @@ export class ImageManager {
 
       this.images[browserImage.imageName] = m2Image;
       if (m2Image.status === M2ImageStatus.Loading) {
-        return this.renderM2Image(m2Image);
+        return this.renderM2Image(m2Image, this.advanceLoadGeneration(m2Image));
       }
       return Promise.resolve();
     });
@@ -111,8 +113,9 @@ export class ImageManager {
   private configureImageLocalization(m2Image: M2Image) {
     m2Image.fallbackLocalizationUrls = new Array<string>();
     if (m2Image.originalUrl && this.game.i18n?.locale) {
+      this.advanceLoadGeneration(m2Image);
       // localized images are always treated as deferred images
-      m2Image.status = "Deferred";
+      m2Image.status = M2ImageStatus.Deferred;
       if (this.game.i18n?.fallbackLocale) {
         if (this.game.i18n?.fallbackLocale !== this.game.i18n?.baseLocale) {
           m2Image.fallbackLocalizationUrls.push(
@@ -207,8 +210,27 @@ export class ImageManager {
         (image.url !== undefined || image.svgString !== undefined),
     );
     for (const image of imagesToReRender) {
-      await this.renderM2Image(image);
+      // An earlier render can await through a locale change or replacement.
+      if (
+        this.images[image.imageName] === image &&
+        image.status === M2ImageStatus.Ready
+      ) {
+        await this.renderM2Image(image, this.advanceLoadGeneration(image));
+      }
     }
+  }
+
+  private advanceLoadGeneration(image: M2Image): number {
+    const generation = (this.loadGenerations.get(image) ?? 0) + 1;
+    this.loadGenerations.set(image, generation);
+    return generation;
+  }
+
+  private isCurrentLoad(image: M2Image, generation: number): boolean {
+    return (
+      this.images[image.imageName] === image &&
+      this.loadGenerations.get(image) === generation
+    );
   }
 
   private checkImageNamesForDuplicates(browserImages: BrowserImage[]) {
@@ -235,32 +257,40 @@ export class ImageManager {
    * @returns A promise that completes when the image is ready
    */
   prepareDeferredImage(image: M2Image): Promise<void> {
+    if (this.images[image.imageName] !== image) {
+      return Promise.resolve();
+    }
+    const generation = this.advanceLoadGeneration(image);
     image.status = M2ImageStatus.Loading;
     image.isFallback = false;
-    return this.renderM2Image(image).catch(async () => {
-      image.isFallback = true;
-      /**
-       * If there is an error, and there are fallback localization URLs,
-       * try the next one. (localized images are always treated as
-       * deferred images). If there are no more fallbacks, throw an error.
-       */
-      while (image.fallbackLocalizationUrls?.length) {
-        image.url = image.fallbackLocalizationUrls.shift();
-        try {
-          await this.renderM2Image(image);
-        } catch (error) {
-          if (image.fallbackLocalizationUrls.length === 0) {
-            if (error instanceof Error) {
-              throw error;
-            } else {
-              throw new M2Error(
-                `prepareDeferredImage(): unable to render image named ${image.imageName}. image source was ${image.svgString ? "svgString" : `url: ${image.url}`}`,
-              );
+    return this.renderM2Image(image, generation).catch(
+      async (originalError: unknown) => {
+        if (!this.isCurrentLoad(image, generation)) {
+          return;
+        }
+        image.isFallback = true;
+        let lastError = originalError;
+        // All fallback attempts belong to this load's generation.
+        while (image.fallbackLocalizationUrls?.length) {
+          image.url = image.fallbackLocalizationUrls.shift();
+          try {
+            await this.renderM2Image(image, generation);
+            return;
+          } catch (error) {
+            if (!this.isCurrentLoad(image, generation)) {
+              return;
             }
+            lastError = error;
           }
         }
-      }
-    });
+        image.status = M2ImageStatus.Error;
+        const source = image.svgString ? "svgString" : `url: ${image.url}`;
+        throw new M2Error(
+          `prepareDeferredImage(): unable to render image named ${image.imageName}. image source was ${source}`,
+          { cause: lastError },
+        );
+      },
+    );
   }
 
   /**
@@ -274,14 +304,18 @@ export class ImageManager {
    * png, svg), and 2) svg string.
    *
    * @param image - The M2Image to render
+   * @param generation - The current load generation for this attempt
    * @returns A promise of type void that resolves when the image has been
    * rendered
    */
-  private renderM2Image(image: M2Image): Promise<void> {
+  private renderM2Image(image: M2Image, generation: number): Promise<void> {
+    const { url, svgString } = image;
+    const isCurrent = () => this.isCurrentLoad(image, generation);
     const imgElement = document.createElement("img");
-    const renderAfterBrowserLoad = (
-      resolve: (value: void | PromiseLike<void>) => void,
-    ) => {
+    const renderAfterBrowserLoad = async () => {
+      if (!isCurrent()) {
+        return;
+      }
       if (!this.scratchCanvas || !this.ctx || !this.scale) {
         throw new M2Error("image manager not set up");
       }
@@ -309,53 +343,68 @@ export class ImageManager {
       //     sprite.needsInitialization = true;
       //   }
       // });
-      // resolve();
+      const blob = await new Promise<Blob | null>((resolve) => {
+        this.scratchCanvas.toBlob(resolve);
+      });
+      if (!blob) {
+        throw new M2Error(
+          `renderM2Image(): toBlob() returned null for image "${image.imageName}"`,
+        );
+      }
 
-      this.scratchCanvas.toBlob((blob) => {
-        if (!blob) {
-          throw new M2Error(
-            `renderM2Image(): blob is undefined for ${image.imageName}`,
-          );
+      const buffer = await blob.arrayBuffer();
+      if (!isCurrent()) {
+        return;
+      }
+      const canvaskitImage = this.canvasKit.MakeImageFromEncoded(buffer);
+      if (!canvaskitImage) {
+        throw new M2Error(
+          `could not create image with name "${image.imageName}."`,
+        );
+      }
+      console.log(
+        `image loaded. name: ${image.imageName}, w: ${image.width}, h: ${image.height}`,
+      );
+      if (image.canvaskitImage && !image.canvaskitImage.isDeleted()) {
+        image.canvaskitImage.delete();
+      }
+      image.canvaskitImage = canvaskitImage;
+      image.status = M2ImageStatus.Ready;
+      const sprites = this.game.nodes.filter(
+        (e) => e.type === "Sprite",
+      ) as Sprite[];
+      sprites.forEach((sprite) => {
+        if (sprite.imageName === image.imageName) {
+          sprite.needsInitialization = true;
         }
-        blob.arrayBuffer().then((buffer) => {
-          const canvaskitImage = this.canvasKit.MakeImageFromEncoded(buffer);
-          if (!canvaskitImage) {
-            throw new M2Error(
-              `could not create image with name "${image.imageName}."`,
-            );
-          }
-          console.log(
-            `image loaded. name: ${image.imageName}, w: ${image.width}, h: ${image.height}`,
-          );
-          if (
-            this.images[image.imageName].canvaskitImage &&
-            !this.images[image.imageName].canvaskitImage?.isDeleted()
-          ) {
-            this.images[image.imageName].canvaskitImage?.delete();
-          }
-          this.images[image.imageName].canvaskitImage = canvaskitImage;
-          this.images[image.imageName].status = M2ImageStatus.Ready;
-          const sprites = this.game.nodes.filter(
-            (e) => e.type === "Sprite",
-          ) as Sprite[];
-          sprites.forEach((sprite) => {
-            if (sprite.imageName === image.imageName) {
-              sprite.needsInitialization = true;
-            }
-          });
-          resolve();
-        });
       });
     };
 
-    return new Promise((resolve, reject) => {
+    return new Promise<void>((resolve, reject) => {
+      const publishSource = (
+        source: string,
+        data: Pick<BrowserImageDataReadyEvent, "dataUrl" | "svgString">,
+      ) => {
+        imgElement.src = source;
+        const event: BrowserImageDataReadyEvent = {
+          type: M2EventType.BrowserImageDataReady,
+          target: this,
+          imageName: image.imageName,
+          width: image.width,
+          height: image.height,
+          ...data,
+          ...M2c2KitHelpers.createFrameUpdateTimestamps(),
+        };
+        this.game.eventStore.addEvent(event);
+      };
+
       imgElement.width = image.width;
       imgElement.height = image.height;
       imgElement.crossOrigin = "Anonymous";
       imgElement.onerror = () => {
         reject(
           new Error(
-            `unable to render image named ${image.imageName}. image source was ${image.svgString ? "svgString" : `url: ${image.url}`}`,
+            `unable to render image named ${image.imageName}. image source was ${svgString ? "svgString" : `url: ${url}`}`,
           ),
         );
       };
@@ -367,49 +416,30 @@ export class ImageManager {
          * without height/width or a viewBox will not display properly -- it
          * will not be resized to the correct size.
          */
-        renderAfterBrowserLoad(resolve);
+        void renderAfterBrowserLoad().then(resolve, reject);
       };
 
-      if (!image.svgString && !image.url) {
+      if (!svgString && !url) {
         throw new M2Error(
           `no svgString or url provided for image named ${image.imageName}`,
         );
       }
-      if (image.svgString && image.url) {
+      if (svgString && url) {
         throw new M2Error(
           `provide svgString or url. both were provided for image named ${image.imageName}`,
         );
       }
-      if (image.svgString) {
-        imgElement.src =
-          "data:image/svg+xml," + encodeURIComponent(image.svgString);
-        const browserImageDataReady: BrowserImageDataReadyEvent = {
-          type: M2EventType.BrowserImageDataReady,
-          target: this,
-          imageName: image.imageName,
-          width: image.width,
-          height: image.height,
-          svgString: image.svgString,
-          ...M2c2KitHelpers.createFrameUpdateTimestamps(),
-        };
-        this.game.eventStore.addEvent(browserImageDataReady);
-      } else if (image.url) {
+      if (svgString) {
+        publishSource("data:image/svg+xml," + encodeURIComponent(svgString), {
+          svgString,
+        });
+      } else if (url) {
         /**
          * Check if we have a cached data URL from a previous load.
          * This avoids re-fetching and re-converting during reinitialize operations.
          */
-        if (image.dataUrl) {
-          imgElement.src = image.dataUrl;
-          const browserImageDataReady: BrowserImageDataReadyEvent = {
-            type: M2EventType.BrowserImageDataReady,
-            target: this,
-            imageName: image.imageName,
-            width: image.width,
-            height: image.height,
-            dataUrl: image.dataUrl,
-            ...M2c2KitHelpers.createFrameUpdateTimestamps(),
-          };
-          this.game.eventStore.addEvent(browserImageDataReady);
+        if (image.dataUrl && this.cachedDataUrlSources.get(image) === url) {
+          publishSource(image.dataUrl, { dataUrl: image.dataUrl });
         } else {
           /**
            * Originally, below was a single line: imgElement.src = m2Image.url
@@ -419,28 +449,34 @@ export class ImageManager {
            * So, now we fetch the image ourselves and set the image src
            * to a constructed data url.
            */
-          fetch(image.url)
-            .then((response) => response.arrayBuffer())
-            .then((data) => {
-              this.arrayBufferToBase64Async(data).then((base64String) => {
-                const subtype = this.inferImageSubtypeFromUrl(image.url);
-                const dataUrl =
-                  "data:image/" + subtype + ";base64," + base64String;
-                image.dataUrl = dataUrl; // Cache the data URL
-                imgElement.src = dataUrl;
-                const browserImageDataReady: BrowserImageDataReadyEvent = {
-                  type: M2EventType.BrowserImageDataReady,
-                  target: this,
-                  imageName: image.imageName,
-                  width: image.width,
-                  height: image.height,
-                  dataUrl: dataUrl,
-                  ...M2c2KitHelpers.createFrameUpdateTimestamps(),
-                };
-                this.game.eventStore.addEvent(browserImageDataReady);
-              });
-            });
+          void fetch(url)
+            .then((response) => {
+              if (!response.ok) {
+                throw new M2Error(
+                  `renderM2Image(): unable to fetch image "${image.imageName}" from "${url}" (HTTP ${response.status})`,
+                );
+              }
+              return response.arrayBuffer();
+            })
+            .then((data) => this.arrayBufferToBase64Async(data))
+            .then((base64String) => {
+              if (!isCurrent()) {
+                resolve();
+                return;
+              }
+              const subtype = this.inferImageSubtypeFromUrl(url);
+              const dataUrl =
+                "data:image/" + subtype + ";base64," + base64String;
+              image.dataUrl = dataUrl;
+              this.cachedDataUrlSources.set(image, url);
+              publishSource(dataUrl, { dataUrl });
+            })
+            .catch(reject);
         }
+      }
+    }).catch((error: unknown) => {
+      if (isCurrent()) {
+        throw error;
       }
     });
   }
@@ -448,10 +484,28 @@ export class ImageManager {
   private arrayBufferToBase64Async(buffer: ArrayBuffer): Promise<string> {
     return new Promise((resolve, reject) => {
       const fileReader = new FileReader();
+
       fileReader.onload = () => {
-        resolve(fileReader.result?.toString().split(",")[1] ?? "");
+        const result = fileReader.result;
+        const base64 =
+          typeof result === "string" ? result.split(",", 2)[1] : undefined;
+
+        if (base64 === undefined) {
+          reject(new M2Error("Could not convert image bytes to Base64"));
+          return;
+        }
+
+        resolve(base64);
       };
-      fileReader.onerror = reject;
+
+      fileReader.onerror = () => {
+        reject(
+          new M2Error("Could not read image bytes", {
+            cause: fileReader.error,
+          }),
+        );
+      };
+
       fileReader.readAsDataURL(new Blob([buffer]));
     });
   }

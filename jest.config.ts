@@ -47,7 +47,12 @@ const jestConfig: JestConfigWithTsJest = {
       testMatch: [
         "<rootDir>/packages/core/src/__tests__/**/*.(spec|test).(ts|tsx|js)",
       ],
-      testPathIgnorePatterns: ["build", "TestHelpers.ts"],
+      testPathIgnorePatterns: [
+        "build",
+        "TestHelpers.ts",
+        // these browser tests use Playwright, not Jest, so we ignore them
+        "/__tests__/browser/",
+      ],
       transform: {
         "^.+\\.tsx?$": [
           "ts-jest",

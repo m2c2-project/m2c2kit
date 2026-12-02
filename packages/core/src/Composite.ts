@@ -25,8 +25,13 @@ export abstract class Composite extends M2Node implements IDrawable {
     handleInterfaceOptions(this, options);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
-  override initialize(): void {}
+  override initialize(): void {
+    // The base composite delegates drawing to its children, which initialize
+    // during their own updates. Subclasses can override initialize() for
+    // additional setup. Clearing this flag makes the outer bounds available
+    // to layout.
+    this.needsInitialization = false;
+  }
 
   // anchorPoint and zPosition are properties of the IDrawable interface and
   // must be implemented in all Drawable objects. These properties are NOT

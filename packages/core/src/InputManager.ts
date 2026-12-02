@@ -14,6 +14,10 @@ import { Shape } from "./Shape";
 import { ShapeType } from "./ShapeType";
 import { DomPointerDownEvent, M2EventType } from "./M2Event";
 import { M2NodeType } from "./M2NodeType";
+import {
+  cancelLayoutIneligiblePointerState,
+  isLayoutHitTarget,
+} from "./LayoutReadiness";
 
 export class InputManager {
   private game: Game;
@@ -94,6 +98,37 @@ export class InputManager {
   };
 
   /**
+   * Returns the current scene if it can receive pointer input. Clears stale
+   * pointer state in the current and free-node scenes before dispatch because
+   * an overlay or sibling can handle the event before it reaches a node that
+   * lost hit eligibility.
+   */
+  private sceneForPointerDispatch(): Scene | undefined {
+    const scene = this.game.currentScene;
+    if (!scene || !this.sceneCanReceiveUserInteraction(scene)) {
+      return undefined;
+    }
+
+    this.cancelIneligiblePointerStateInTree(
+      this.game.sceneManager.freeNodesScene,
+    );
+    this.cancelIneligiblePointerStateInTree(scene);
+    return scene;
+  }
+
+  /**
+   * Silently clears press, drag, and hover state for ineligible nodes in a
+   * subtree. Each node gets its own check because a parent's hit eligibility
+   * can differ from its children's.
+   */
+  private cancelIneligiblePointerStateInTree(node: M2Node): void {
+    cancelLayoutIneligiblePointerState(node);
+    for (const child of node.children) {
+      this.cancelIneligiblePointerStateInTree(child);
+    }
+  }
+
+  /**
    * Receives callback from DOM PointerDown event
    *
    * @param domPointerEvent - PointerEvent from the DOM
@@ -103,8 +138,8 @@ export class InputManager {
     domPointerEvent: PointerEvent,
   ): void => {
     domPointerEvent.preventDefault();
-    const scene = this.game.currentScene;
-    if (!scene || !this.sceneCanReceiveUserInteraction(scene)) {
+    const scene = this.sceneForPointerDispatch();
+    if (!scene) {
       return;
     }
 
@@ -143,8 +178,8 @@ export class InputManager {
     domPointerEvent: PointerEvent,
   ): void => {
     domPointerEvent.preventDefault();
-    const scene = this.game.currentScene;
-    if (!scene || !this.sceneCanReceiveUserInteraction(scene)) {
+    const scene = this.sceneForPointerDispatch();
+    if (!scene) {
       return;
     }
     const nodeEvent: M2NodeEvent = {
@@ -165,8 +200,8 @@ export class InputManager {
     domPointerEvent: PointerEvent,
   ): void => {
     domPointerEvent.preventDefault();
-    const scene = this.game.currentScene;
-    if (!scene || !this.sceneCanReceiveUserInteraction(scene)) {
+    const scene = this.sceneForPointerDispatch();
+    if (!scene) {
       return;
     }
     const nodeEvent: M2NodeEvent = {
@@ -191,8 +226,8 @@ export class InputManager {
     }
 
     domPointerEvent.preventDefault();
-    const scene = this.game.currentScene;
-    if (!scene || !this.sceneCanReceiveUserInteraction(scene)) {
+    const scene = this.sceneForPointerDispatch();
+    if (!scene) {
       return;
     }
     const nodeEvent: M2NodeEvent = {
@@ -275,11 +310,14 @@ export class InputManager {
     if (nodeEvent.handled) {
       return;
     }
+    // Earlier callbacks in this dispatch can change the node's eligibility.
+    const hitTarget = cancelLayoutIneligiblePointerState(node);
 
     // note: offsetX and offsetY are relative to the HTML canvas element
     if (
       node.isUserInteractionEnabled &&
-      this.IsCanvasPointWithinNodeBounds(
+      (hitTarget ?? isLayoutHitTarget(node)) &&
+      this.isCanvasPointWithinNodeBounds(
         node,
         domPointerEvent.offsetX,
         domPointerEvent.offsetY,
@@ -330,8 +368,9 @@ export class InputManager {
     if (nodeEvent.handled) {
       return;
     }
+    const hitTarget = cancelLayoutIneligiblePointerState(node);
 
-    if (node.dragging) {
+    if (node.dragging && hitTarget) {
       node.dragging = false;
       node.pressed = false;
       node.pressedAndWithinHitArea = false;
@@ -339,11 +378,9 @@ export class InputManager {
       return;
     }
 
-    if (
-      node.isUserInteractionEnabled &&
-      node.pressed &&
-      node.pressedAndWithinHitArea
-    ) {
+    const canReceivePointer =
+      node.isUserInteractionEnabled && (hitTarget ?? isLayoutHitTarget(node));
+    if (canReceivePointer && node.pressed && node.pressedAndWithinHitArea) {
       /**
        * released pointer within hit area after pointer had been earlier
        * been pressed in the hit area and never left the hit area
@@ -354,7 +391,7 @@ export class InputManager {
       this.raiseTapUpAny(node, nodeEvent, domPointerEvent);
       this.raiseM2PointerUpEvent(node, nodeEvent, domPointerEvent);
     } else if (
-      node.isUserInteractionEnabled &&
+      canReceivePointer &&
       node.pressed &&
       node.pressedAndWithinHitArea == false
     ) {
@@ -366,8 +403,8 @@ export class InputManager {
       node.pressedAndWithinHitArea = false;
       this.raiseTapUpAny(node, nodeEvent, domPointerEvent);
     } else if (
-      node.isUserInteractionEnabled &&
-      this.IsCanvasPointWithinNodeBounds(
+      canReceivePointer &&
+      this.isCanvasPointWithinNodeBounds(
         node,
         domPointerEvent.offsetX,
         domPointerEvent.offsetY,
@@ -417,8 +454,11 @@ export class InputManager {
     if (nodeEvent.handled) {
       return;
     }
+    const hitTarget = cancelLayoutIneligiblePointerState(node);
+    let canReceivePointer =
+      node.isUserInteractionEnabled && (hitTarget ?? isLayoutHitTarget(node));
 
-    if (node.isUserInteractionEnabled && node.draggable && node.pressed) {
+    if (canReceivePointer && node.draggable && node.pressed) {
       let firstMoveOfDrag = false;
       let deltaX: number;
       let deltaY: number;
@@ -446,10 +486,10 @@ export class InputManager {
     }
 
     if (
-      node.isUserInteractionEnabled &&
+      canReceivePointer &&
       node.pressed &&
       node.pressedAndWithinHitArea &&
-      !this.IsCanvasPointWithinNodeBounds(
+      !this.isCanvasPointWithinNodeBounds(
         node,
         domPointerEvent.offsetX,
         domPointerEvent.offsetY,
@@ -457,10 +497,13 @@ export class InputManager {
     ) {
       node.pressedAndWithinHitArea = false;
       this.raiseTapLeaveEvent(node, nodeEvent, domPointerEvent);
+      // Listeners can change readiness, bounds, or interaction during dispatch.
+      canReceivePointer =
+        node.isUserInteractionEnabled && isLayoutHitTarget(node);
     }
     if (
-      node.isUserInteractionEnabled &&
-      this.IsCanvasPointWithinNodeBounds(
+      canReceivePointer &&
+      this.isCanvasPointWithinNodeBounds(
         node,
         domPointerEvent.offsetX,
         domPointerEvent.offsetY,
@@ -468,11 +511,13 @@ export class InputManager {
     ) {
       this.raiseM2PointerMoveEvent(node, nodeEvent, domPointerEvent);
       node.withinHitArea = true;
+      canReceivePointer =
+        node.isUserInteractionEnabled && isLayoutHitTarget(node);
     }
     if (
-      node.isUserInteractionEnabled &&
+      canReceivePointer &&
       node.withinHitArea &&
-      !this.IsCanvasPointWithinNodeBounds(
+      !this.isCanvasPointWithinNodeBounds(
         node,
         domPointerEvent.offsetX,
         domPointerEvent.offsetY,
@@ -518,6 +563,7 @@ export class InputManager {
     if (nodeEvent.handled) {
       return;
     }
+    const hitTarget = cancelLayoutIneligiblePointerState(node);
 
     /**
      * Adjust dragging behavior when the pointer leaves the canvas.
@@ -526,7 +572,7 @@ export class InputManager {
      * lift the pointer outside the canvas, but the node will still be
      * dragged when the pointer is moved back into the canvas.
      */
-    if (node.dragging) {
+    if (node.dragging && hitTarget) {
       const m2Event: M2NodeEvent = {
         target: node,
         type: M2EventType.DragEnd,
@@ -541,12 +587,14 @@ export class InputManager {
       return;
     }
 
+    let canReceivePointer =
+      node.isUserInteractionEnabled && (hitTarget ?? isLayoutHitTarget(node));
     // note: offsetX and offsetY are relative to the HTML canvas element
     if (
-      node.isUserInteractionEnabled &&
+      canReceivePointer &&
       node.pressed &&
       node.pressedAndWithinHitArea &&
-      !this.IsCanvasPointWithinNodeBounds(
+      !this.isCanvasPointWithinNodeBounds(
         node,
         domPointerEvent.offsetX,
         domPointerEvent.offsetY,
@@ -554,12 +602,14 @@ export class InputManager {
     ) {
       node.pressedAndWithinHitArea = false;
       this.raiseTapLeaveEvent(node, nodeEvent, domPointerEvent);
+      canReceivePointer =
+        node.isUserInteractionEnabled && isLayoutHitTarget(node);
     }
 
     if (
-      node.isUserInteractionEnabled &&
+      canReceivePointer &&
       node.withinHitArea &&
-      !this.IsCanvasPointWithinNodeBounds(
+      !this.isCanvasPointWithinNodeBounds(
         node,
         domPointerEvent.offsetX,
         domPointerEvent.offsetY,
@@ -613,16 +663,25 @@ export class InputManager {
             case M2EventType.PointerMove:
             case M2EventType.PointerUp:
             case M2EventType.PointerLeave:
-              (nodeEvent as M2PointerEvent).point =
-                this.calculatePointWithinNodeFromDomPointerEvent(
-                  node,
-                  domEvent as PointerEvent,
-                );
-              (nodeEvent as M2PointerEvent).buttons = (
-                domEvent as PointerEvent
-              ).buttons;
-              listener.callback(nodeEvent as T);
+            case M2EventType.TapDown:
+            case M2EventType.TapUp:
+            case M2EventType.TapUpAny:
+            case M2EventType.TapLeave: {
+              const pointerEvent = domEvent as PointerEvent;
+              const point = this.calculatePointWithinNodeFromDomPointerEvent(
+                node,
+                pointerEvent,
+              );
+              if (point === undefined) {
+                cancelLayoutIneligiblePointerState(node);
+                return;
+              }
+              const event = nodeEvent as M2PointerEvent | TapEvent;
+              event.point = point;
+              event.buttons = pointerEvent.buttons;
+              listener.callback(nodeEvent);
               break;
+            }
             case M2EventType.KeyDown:
             case M2EventType.KeyUp:
               (nodeEvent as M2KeyboardEvent).key = (
@@ -646,23 +705,7 @@ export class InputManager {
               (nodeEvent as M2KeyboardEvent).repeat = (
                 domEvent as KeyboardEvent
               ).repeat;
-              listener.callback(nodeEvent as T);
-              break;
-            case M2EventType.TapDown:
-            case M2EventType.TapUp:
-            case M2EventType.TapUpAny:
-            case M2EventType.TapLeave:
-              (nodeEvent as TapEvent).point =
-                this.calculatePointWithinNodeFromDomPointerEvent(
-                  node,
-                  domEvent as PointerEvent,
-                );
-
-              (nodeEvent as TapEvent).buttons = (
-                domEvent as PointerEvent
-              ).buttons;
-
-              listener.callback(nodeEvent as T);
+              listener.callback(nodeEvent);
               break;
             case M2EventType.DragStart:
             case M2EventType.Drag:
@@ -674,7 +717,7 @@ export class InputManager {
               (nodeEvent as M2DragEvent).buttons = (
                 domEvent as PointerEvent
               ).buttons;
-              listener.callback(nodeEvent as T);
+              listener.callback(nodeEvent);
               break;
           }
           if (!node.isPartOfComposite) {
@@ -836,20 +879,20 @@ export class InputManager {
 
   /**
    *
-   * Checks if the given canvas point is within the node's bounds.
+   * Checks bounds after the caller has established pointer eligibility.
    *
    * @param node - node to check bounds for
    * @param x - x coordinate of the canvas point
    * @param y - y coordinate of the canvas point
    * @returns true if x, y point is within the node's bounds
    */
-  private IsCanvasPointWithinNodeBounds(
+  private isCanvasPointWithinNodeBounds(
     node: M2Node,
     x: number,
     y: number,
   ): boolean {
     if (!node.isDrawable) {
-      throw "only drawable nodes can receive pointer events";
+      throw new M2Error("only drawable nodes can receive pointer events");
     }
     if (
       node.type === M2NodeType.Shape &&
@@ -857,17 +900,18 @@ export class InputManager {
     ) {
       const bb = M2c2KitHelpers.calculateNodeAbsoluteBoundingBox(node);
       const radius = (node as Shape).circleOfRadius;
-      if (!radius) {
-        throw "circleOfRadius is undefined";
+      if (radius === undefined) {
+        throw new M2Error("circleOfRadius is undefined");
       }
+      const scaledRadius = radius * node.absoluteScale;
       const center = {
-        x: bb.xMin + radius * node.absoluteScale,
-        y: bb.yMin + radius * node.absoluteScale,
+        x: bb.xMin + scaledRadius,
+        y: bb.yMin + scaledRadius,
       };
       const distance = Math.sqrt(
         Math.pow(x - center.x, 2) + Math.pow(y - center.y, 2),
       );
-      return distance <= radius * node.absoluteScale;
+      return distance <= scaledRadius;
     }
 
     if (node.size.width === 0 || node.size.height === 0) {
@@ -879,26 +923,16 @@ export class InputManager {
       return false;
     }
 
-    if (node.type === M2NodeType.TextLine && isNaN(node.size.width)) {
-      // console.warn(
-      //   `warning: node ${node.toString()} is a TextLine with width = NaN. A TextLine must have its width manually set.`
-      // );
-      return false;
-    }
-
     const points = M2c2KitHelpers.calculateRotatedPoints(
       node as unknown as IDrawable & M2Node,
     );
-    return (
-      node.isUserInteractionEnabled &&
-      M2c2KitHelpers.isPointInsideRectangle({ x, y }, points)
-    );
+    return M2c2KitHelpers.isPointInsideRectangle({ x, y }, points);
   }
 
   private calculatePointWithinNodeFromDomPointerEvent(
     node: M2Node,
     domPointerEvent: PointerEvent,
-  ): Point {
+  ): Point | undefined {
     let width = node.size.width;
     let height = node.size.height;
 
@@ -907,9 +941,11 @@ export class InputManager {
       (node as Shape).shapeType === ShapeType.Circle
     ) {
       const radius = (node as Shape).circleOfRadius;
-      if (!radius) {
-        throw "circleOfRadius is undefined";
+      if (radius === undefined) {
+        throw new M2Error("circleOfRadius is undefined");
       }
+      // An earlier listener can collapse the circle during this dispatch.
+      if (radius === 0) return undefined;
       width = radius * 2;
       height = radius * 2;
     }

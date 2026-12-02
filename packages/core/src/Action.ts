@@ -405,7 +405,7 @@ export abstract class Action {
        * known, finite value. If not, then there is a problem in the code.
        */
       if (!isFinite(repetitionDuration)) {
-        throw "repetitionDuration is not finite";
+        throw new M2Error("repetitionDuration is not finite");
       }
 
       /**
@@ -570,7 +570,7 @@ export abstract class Action {
   }
 
   private static evaluateWaitAction(action: Action, now: number) {
-    const waitAction = action as WaitAction;
+    const waitAction = action;
     if (
       now >
       action.runStartTime + action.startOffset.value + action.duration.value
@@ -584,7 +584,7 @@ export abstract class Action {
     if (node.type !== M2NodeType.SoundPlayer) {
       throw new M2Error("Play action can only be used with a SoundPlayer");
     }
-    const playAction = action as PlayAction;
+    const playAction = action;
     const soundPlayer = node as SoundPlayer;
     const soundManager = soundPlayer.game.soundManager;
 
@@ -627,7 +627,7 @@ export abstract class Action {
         );
         if (m2Sound.status === M2SoundStatus.Deferred) {
           // Do not await this; we want to continue evaluating other actions
-          soundManager.fetchDeferredSound(m2Sound);
+          void soundManager.fetchDeferredSound(m2Sound);
         }
       }
     }
@@ -789,9 +789,8 @@ export abstract class Action {
   /**
    * Creates an action that will change the node's alpha (opacity).
    *
-   * @remarks Alpha has multiplicative inheritance. For example, if the node's
-   * parent is alpha .5 and this node's action fades alpha to .4, then the
-   * node will appear with alpha .2.
+   * @remarks If the parent's opacity is 0.5 and the action fades the node to
+   * 0.4, the resolved opacity is 0.2. That value multiplies the authored alpha.
    *
    * @param options - {@link FadeAlphaActionOptions}
    * @returns The fadeAlpha action

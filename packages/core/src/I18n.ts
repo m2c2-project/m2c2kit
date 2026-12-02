@@ -4,6 +4,9 @@ import { LocalizationOptions } from "./LocalizationOptions";
 import { M2Error } from "./M2Error";
 import { RgbaColor } from "./RgbaColor";
 import { StringInterpolationMap } from "./StringInterpolationMap";
+import { I18nLocaleChangeEvent, M2EventType } from "./M2Event";
+import { M2c2KitHelpers } from "./M2c2KitHelpers";
+import { EventStoreMode } from "./EventStore";
 import {
   LocaleSvg,
   TextAndFont,
@@ -39,7 +42,30 @@ const TRANSLATION_INTERPOLATION_CHARACTERS = "[[]]";
 
 export class I18n {
   private _translation: Translation;
-  locale = "";
+  private _locale = "";
+  private initialized = false;
+
+  get locale(): string {
+    return this._locale;
+  }
+  set locale(locale: string) {
+    if (this._locale === locale) return;
+    this._locale = locale;
+    if (this.game.i18n !== this) return;
+    // This also makes a mid-traversal change pending immediately, even if a
+    // Label already ran its lifecycle work. Preparation resumes next traversal.
+    this.game.nodes
+      .filter((node) => node.isText)
+      .forEach((node) => (node.needsInitialization = true));
+    if (!this.initialized) return;
+    this.game.imageManager.reinitializeLocalizedImages();
+    this.game.eventStore.addEvent({
+      type: M2EventType.I18nLocaleChange,
+      target: this,
+      locale,
+      ...M2c2KitHelpers.createFrameUpdateTimestamps(),
+    } as I18nLocaleChangeEvent);
+  }
   fallbackLocale = "en-US";
   baseLocale = "en-US";
   missingLocalizationColor: RgbaColor | undefined;
@@ -84,11 +110,21 @@ export class I18n {
    * data store if they have been previously set.
    */
   async initialize() {
-    await this.configureInitialLocale();
+    const configured = this.configureInitialLocale();
+    // Replay skips preference I/O, so configureInitialLocale has already
+    // completed synchronously. A following locale event in the same batch must
+    // refresh existing images immediately, before this async method resumes.
+    if (this.game.eventStore.mode === EventStoreMode.Replay)
+      this.initialized = true;
+    await configured;
+    this.initialized = true;
   }
 
   private async configureInitialLocale() {
-    if (this.game.hasKeyValueStore()) {
+    if (
+      this.game.eventStore.mode !== EventStoreMode.Replay &&
+      this.game.hasKeyValueStore()
+    ) {
       const locale = await this.game.storeGetItem({ key: "locale" });
       const fallbackLocale = await this.game.storeGetItem({
         key: "fallbackLocale",
@@ -159,10 +195,6 @@ export class I18n {
 
   switchToLocale(locale: string) {
     this.locale = locale;
-    this.game.nodes
-      .filter((node) => node.isText)
-      .forEach((node) => (node.needsInitialization = true));
-    this.game.imageManager.reinitializeLocalizedImages();
 
     if (this.game && this.game.hasKeyValueStore()) {
       /**
@@ -171,8 +203,8 @@ export class I18n {
        * successfully, and if not, these are just locale preferences, not
        * critical data.
        */
-      this.game.storeSetItem({ key: "locale", value: this.locale });
-      this.game.storeSetItem({
+      void this.game.storeSetItem({ key: "locale", value: this.locale });
+      void this.game.storeSetItem({
         key: "fallbackLocale",
         value: this.fallbackLocale,
       });
@@ -562,9 +594,9 @@ export class I18n {
     let fontSize: number | undefined = undefined;
     let fontNames = new Array<string>();
     if (this.isString(this.translation[locale]?.fontName)) {
-      fontNames.push(this.translation[locale].fontName as string);
+      fontNames.push(this.translation[locale].fontName);
     } else if (this.isStringArray(this.translation[locale]?.fontName)) {
-      fontNames.push(...(this.translation[locale].fontName as Array<string>));
+      fontNames.push(...(this.translation[locale].fontName));
     } else {
       fontNames.push("default");
     }

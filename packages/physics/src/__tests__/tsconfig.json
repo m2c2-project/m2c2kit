@@ -1,11 +1,21 @@
 {
-  "extends": "../../tsconfig.json",
-  "references": [{ "path": "../.." }],
-  "include": ["**/*"],
-  "exclude": [],
+  "extends": "../../../../tsconfig.base.json",
+  "references": [],
+  "include": [
+    "..",
+    "../../../core/src",
+    "../../../addons/src",
+    "../../../session/src"
+  ],
+  "exclude": [
+    "../../../addons/src/__tests__",
+    "../../../session/src/__tests__"
+  ],
   "compilerOptions": {
     "types": ["jest", "node"],
-    "noEmit": true
-  },
-  "files": ["../../../core/src/global-augmentation.d.ts"]
+    "noEmit": true,
+    "paths": {
+      "@m2c2kit/*": ["../../../*/src"]
+    }
+  }
 }

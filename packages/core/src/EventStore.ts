@@ -1,9 +1,14 @@
-import { M2Event, M2EventType, M2NodeNewEvent } from "./M2Event";
+import {
+  M2Event,
+  M2EventType,
+  M2NodeNewEvent,
+  M2NodePropertyChangeEvent,
+} from "./M2Event";
 import { Timer } from "./Timer";
 import { M2EventTarget } from "./M2EventTarget";
 import { M2Node } from "./M2Node";
-import { ConstraintType } from "./ConstraintType";
-import { Constraints } from "./Constraints";
+import type { Layout } from "./Layout";
+import { snapshotLayout } from "./LayoutSnapshot";
 import { ImageManager } from "./ImageManager";
 import { I18n } from "./I18n";
 import { M2Error } from "./M2Error";
@@ -29,84 +34,48 @@ export class EventStore {
   mode: EventStoreMode = EventStoreMode.Disabled;
 
   private serializeEvent(event: M2Event<object>): string {
-    /**
-     * We will replace the target property with a string representation of the
-     * target object before serializing the event. This is because the target
-     * object is not serializable.
-     */
     const target = event.target;
+    const serializedTarget =
+      target instanceof M2Node
+        ? target.uuid
+        : typeof target === "string"
+          ? target
+          : target instanceof Element
+            ? target.nodeName
+            : target instanceof ImageManager
+              ? "ImageManager"
+              : target instanceof I18n
+                ? "I18n"
+                : "object";
+    const serializableEvent = { ...event, target: serializedTarget };
 
     /**
-     * If the event is a "NodeNew" event and the node options contain layout
-     * constraints, we need to convert the constraints to a string-keyed object
-     * with the UUIDs of the nodes as values, rather than references to the
-     * nodes themselves. This is because the nodes in the layout constraints
-     * are not serializable.
+     * Copy the layout path so serialization never changes live options, even
+     * if JSON.stringify throws. Only positional constraint keys contain node
+     * references; strings, biases, and other fields retain their values.
      */
-    if (
-      event.type === M2EventType.NodeNew &&
-      (event as M2NodeNewEvent).nodeOptions?.layout?.constraints !== undefined
-    ) {
-      const constraints = (event as M2NodeNewEvent).nodeOptions?.layout
-        ?.constraints;
-
-      const constraintsWithStringKeys: Constraints = {};
-      for (const constraintType in constraints) {
-        if (
-          constraintType === "horizontalBias" ||
-          constraintType === "verticalBias"
-        ) {
-          constraintsWithStringKeys[constraintType as ConstraintType] =
-            constraints[constraintType as ConstraintType];
-          continue;
-        }
-
-        const node = constraints[constraintType as ConstraintType];
-        if (node instanceof M2Node) {
-          constraintsWithStringKeys[constraintType as ConstraintType] =
-            node.uuid;
-        }
+    if (event.type === M2EventType.NodeNew) {
+      const nodeOptions = (event as M2NodeNewEvent).nodeOptions;
+      const layout = nodeOptions?.layout;
+      if (layout !== undefined) {
+        return JSON.stringify({
+          ...serializableEvent,
+          nodeOptions: { ...nodeOptions, layout: snapshotLayout(layout) },
+        });
       }
-
-      event.target = (target as M2Node).uuid;
-      // @ts-expect-error already checked that value is not null
-      (event as M2NodeNewEvent).nodeOptions.layout.constraints =
-        constraintsWithStringKeys;
-      const s = JSON.stringify(event);
-      event.target = target;
-      // @ts-expect-error already checked that value is not null
-      (event as M2NodeNewEvent).nodeOptions.layout.constraints = constraints;
-      return s;
     }
-
-    if (target instanceof M2Node) {
-      event.target = target.uuid;
-      const s = JSON.stringify(event);
-      event.target = target;
-      return s;
+    if (
+      event.type === M2EventType.NodePropertyChange &&
+      (event as M2NodePropertyChangeEvent).property === "layout"
+    ) {
+      return JSON.stringify({
+        ...serializableEvent,
+        value: snapshotLayout(
+          (event as M2NodePropertyChangeEvent).value as Layout,
+        ),
+      });
     }
-    if (target instanceof Element) {
-      event.target = target.nodeName;
-      const s = JSON.stringify(event);
-      event.target = target;
-      return s;
-    }
-    if (target instanceof ImageManager) {
-      event.target = "ImageManager";
-      const s = JSON.stringify(event);
-      event.target = target;
-      return s;
-    }
-    if (target instanceof I18n) {
-      event.target = "I18n";
-      const s = JSON.stringify(event);
-      event.target = target;
-      return s;
-    }
-    event.target = "object";
-    const s = JSON.stringify(event);
-    event.target = target;
-    return s;
+    return JSON.stringify(serializableEvent);
   }
 
   addEvent(event: M2Event<M2EventTarget>) {

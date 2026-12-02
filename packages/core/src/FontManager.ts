@@ -82,7 +82,9 @@ export class FontManager {
       }
       return;
     });
-    await Promise.all(prepareFontsPromises);
+    await Promise.all(
+      prepareFontsPromises.filter((promise) => promise !== undefined),
+    );
   }
 
   private async prepareFont(font: M2Font) {
@@ -111,7 +113,12 @@ export class FontManager {
    */
   async prepareDeferredFont(font: M2Font): Promise<void> {
     font.status = M2FontStatus.Loading;
-    return this.prepareFont(font);
+    try {
+      await this.prepareFont(font);
+    } catch (error) {
+      font.status = M2FontStatus.Error;
+      throw error;
+    }
   }
 
   private async fetchFontAsArrayBuffer(font: M2Font) {

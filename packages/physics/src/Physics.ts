@@ -8,6 +8,7 @@ import {
   Plugin,
   M2c2KitHelpers,
   M2Error,
+  LayoutValidationContext,
 } from "@m2c2kit/core";
 import { Vector } from "./Vector";
 import { PhysicsOptions } from "./PhysicsOptions";
@@ -94,6 +95,62 @@ export class Physics implements Plugin {
 
   async initialize(game: Game): Promise<void> {
     this.game = game;
+  }
+
+  validateLayout(context: LayoutValidationContext): undefined {
+    if (!context.relationships.length && !context.sizingRequests.length) return;
+    // Snapshot-local summaries: body attachment/removal is observed on every
+    // initial/final validation pass, even with simulation disabled.
+    const bodies = new Set(
+      context.nodes.filter(
+        (node) => (node as M2NodeExtended).physicsBody !== undefined,
+      ),
+    );
+    const bodyAtOrBelow = new Map<M2Node, M2Node>();
+    for (const body of bodies) {
+      for (
+        let node: M2Node | undefined = body;
+        node && !bodyAtOrBelow.has(node);
+        node = context.parents.get(node)
+      )
+        bodyAtOrBelow.set(node, body);
+    }
+    const nearestBody = new Map<M2Node, M2Node | undefined>();
+    const bodyAtOrAbove = (endpoint: M2Node) => {
+      const path: M2Node[] = [];
+      let node: M2Node | undefined = endpoint;
+      while (node && !bodies.has(node) && !nearestBody.has(node)) {
+        path.push(node);
+        node = context.parents.get(node);
+      }
+      const body = node && (bodies.has(node) ? node : nearestBody.get(node));
+      for (const entry of path) nearestBody.set(entry, body);
+      return body;
+    };
+    for (const request of context.sizingRequests) {
+      const node = bodyAtOrBelow.get(request.node);
+      if (node) {
+        throw new M2Error(
+          `Layout ${request.node.toString()} ${request.field} (${request.mode} sizing): physicsBody on ${node.toString()} is incompatible with layout-owned ${request.node.type} sizing`,
+        );
+      }
+    }
+    for (const relationship of context.relationships) {
+      const { focalNode, targetNode, key } = relationship;
+      const reject = (node: M2Node): never => {
+        throw new M2Error(
+          `Layout ${focalNode.toString()} constraint "${key}" target ${targetNode.toString()}: physicsBody on ${node.toString()} is incompatible with positional constraints`,
+        );
+      };
+      for (const endpoint of [focalNode, targetNode]) {
+        const body = bodyAtOrAbove(endpoint);
+        if (body) reject(body);
+      }
+      // A constrained ancestor cannot carry a body anywhere beneath it. A
+      // public target with an independent physics descendant remains legal.
+      const descendant = bodyAtOrBelow.get(focalNode);
+      if (descendant) reject(descendant);
+    }
   }
 
   afterUpdate(game: Game, deltaTime: number): void {
@@ -194,7 +251,7 @@ export class Physics implements Plugin {
   ): void {
     this.addEventListener(
       PhysicsEventType.ContactBegin,
-      <(ev: PhysicsEvent) => void>callback,
+      callback,
       options,
     );
   }
@@ -211,7 +268,7 @@ export class Physics implements Plugin {
   ): void {
     this.addEventListener(
       PhysicsEventType.ContactEnd,
-      <(ev: PhysicsEvent) => void>callback,
+      callback,
       options,
     );
   }
@@ -298,8 +355,11 @@ export class Physics implements Plugin {
          * Matter.js body from the world and the physics body from the node.
          * Check if there are any outlines and remove them.
          */
-        if (this._physicsBody && this._physicsBody.body && physics.engine) {
-          Matter.Composite.remove(physics.engine.world, this._physicsBody.body);
+        if (this._physicsBody?._body && physics.engine) {
+          Matter.Composite.remove(
+            physics.engine.world,
+            this._physicsBody._body,
+          );
         }
         const outlines = this.children.filter((c) =>
           c.name.startsWith("__PhysicsBodyOutline"),
@@ -309,11 +369,7 @@ export class Physics implements Plugin {
         });
         this._physicsBody = physicsBody;
         if (physicsBody !== undefined) {
-          /**
-           * "as M2Node" is not needed to build, but it was added because
-           * Jest fails without it. (related to module augmentation issues).
-           */
-          this._physicsBody.node = this as M2Node;
+          this._physicsBody.node = this;
         } else {
           delete physics.bodiesDictionary[this.uuid];
         }

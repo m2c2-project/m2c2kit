@@ -1,0 +1,14 @@
+{
+  "extends": "../../../../../tsconfig.base.json",
+  "references": [
+    { "path": "../../.." },
+    { "path": "../../../../addons" },
+    { "path": "../../../../physics" },
+    { "path": "../../../../session" }
+  ],
+  "include": ["gallery/**/*.ts"],
+  "compilerOptions": {
+    "noEmit": true,
+    "tsBuildInfoFile": "../../../build/layout-types/tsconfig.tsbuildinfo"
+  }
+}

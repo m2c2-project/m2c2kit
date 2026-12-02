@@ -13,4 +13,5 @@ export enum ConstraintType {
   startToEndOf = "startToEndOf",
   endToEndOf = "endToEndOf",
   endToStartOf = "endToStartOf",
+  baselineToBaselineOf = "baselineToBaselineOf",
 }

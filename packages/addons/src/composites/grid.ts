@@ -389,37 +389,45 @@ export class Grid extends Composite implements GridOptions {
     this.needsInitialization = true;
   }
 
+  protected override get duplicationChildren(): readonly M2Node[] {
+    return [...this.children, ...this.gridChildren.map(({ node }) => node)];
+  }
+
   /**
    * Duplicates a node using deep copy.
    *
    * @remarks This is a deep recursive clone (node and children).
    * The uuid property of all duplicated nodes will be newly created,
    * because uuid must be unique.
+   * Cell content is copied with its row/column assignments. Background, lines,
+   * and cell containers are regenerated from Grid options. Positional
+   * constraints on any node, including unattached cell content, prevent copying.
    *
    * @param newName - optional name of the new, duplicated node. If not
    * provided, name will be the new uuid
    */
   override duplicate(newName?: string): Grid {
     const dest = new Grid({
-      ...this.getNodeOptions(),
+      ...this.getDuplicateNodeOptions(),
       ...this.getDrawableOptions(),
       rows: this.rows,
       columns: this.columns,
-      size: this.size,
+      size: { ...this.size },
       backgroundColor: this.gridBackgroundColor,
       gridLineWidth: this.gridLineWidth,
       gridLineColor: this.gridLineColor,
       name: newName,
     });
-
-    if (this.children.length > 0) {
-      dest.children = this.children.map((child) => {
-        const clonedChild = child.duplicate();
-        clonedChild.parent = dest;
-        return clonedChild;
-      });
+    // Repeated cell entries refer to the same authored content node.
+    const contentCopies = new Map<M2Node, M2Node>();
+    for (const { node, row, column } of this.gridChildren) {
+      let copy = contentCopies.get(node);
+      if (!copy) {
+        copy = node.duplicate();
+        contentCopies.set(node, copy);
+      }
+      dest.addAtCell(copy, row, column);
     }
-
     return dest;
   }
 
@@ -468,7 +476,7 @@ export class Grid extends Composite implements GridOptions {
             node: gridChild.node.uuid,
             row: gridChild.row,
             column: gridChild.column,
-          }) as SerializedGridChild,
+          }),
       ),
     );
   }

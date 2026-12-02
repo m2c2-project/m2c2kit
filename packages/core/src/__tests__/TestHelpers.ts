@@ -1,7 +1,9 @@
 import { Game } from "..";
 import { jest } from "@jest/globals";
 import { DomHelper } from "@m2c2kit/session";
+import type { CanvasKit } from "canvaskit-wasm"
 
+// eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class TestHelpers {
   static originalPerformance = Object.getOwnPropertyDescriptor(
     window,
@@ -136,6 +138,7 @@ export class TestHelpers {
       scale: () => undefined,
       drawImage: () => undefined,
       drawCircle: () => undefined,
+      drawLine: () => undefined,
       drawRect: () => undefined,
       drawRRect: () => undefined,
       restore: () => undefined,
@@ -210,19 +213,24 @@ export class TestHelpers {
           };
         },
         Paint: function () {
+          let color = Float32Array.of(0, 0, 0, 1);
           return {
-            setColor: () => undefined,
+            setColor: (value: ArrayLike<number>) => {
+              color = Float32Array.from(value);
+            },
+            getColor: () => color.slice(),
             setAntiAlias: () => undefined,
             setStyle: () => undefined,
             setStrokeWidth: () => undefined,
             delete: () => undefined,
             isDeleted: () => undefined,
-            setAlphaf: () => undefined,
+            setAlphaf: (alpha: number) => {
+              color[3] = alpha;
+            },
           };
         },
-        Color: function () {
-          return {};
-        },
+        Color: (r: number, g: number, b: number, a = 1) =>
+          Float32Array.of(r / 255, g / 255, b / 255, a),
         LTRBRect: function () {
           return {};
         },
@@ -238,7 +246,7 @@ export class TestHelpers {
           Make: () => undefined,
           registerFont: () => undefined,
         },
-      } as any),
+      } as unknown as CanvasKit),
     );
   }
 

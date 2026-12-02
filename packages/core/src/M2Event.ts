@@ -127,6 +127,12 @@ export interface I18nDataReadyEvent extends M2Event<I18n> {
   localizationOptions: LocalizationOptions;
 }
 
+export interface I18nLocaleChangeEvent extends M2Event<I18n> {
+  type: "I18nLocaleChange";
+  target: I18n;
+  locale: string;
+}
+
 /**
  * The different events that are dispatched by m2c2kit core.
  */
@@ -162,6 +168,7 @@ export const M2EventType = {
   DomPointerDown: "DomPointerDown",
   BrowserImageDataReady: "BrowserImageDataReady",
   I18nDataReadyEvent: "I18nDataReadyEvent",
+  I18nLocaleChange: "I18nLocaleChange",
 } as const;
 
 export type M2EventType = (typeof M2EventType)[keyof typeof M2EventType];

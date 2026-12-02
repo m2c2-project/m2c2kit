@@ -6,6 +6,7 @@ import {
   BrowserImageDataReadyEvent,
   DomPointerDownEvent,
   I18nDataReadyEvent,
+  I18nLocaleChangeEvent,
   M2Event,
   M2EventType,
   M2NodeNewEvent,
@@ -25,6 +26,8 @@ import { WebColors } from "./WebColors";
 import { M2NodeType } from "./M2NodeType";
 import { Composite } from "./Composite";
 import { M2Error } from "./M2Error";
+import { snapshotLayout } from "./LayoutSnapshot";
+import type { Layout } from "./Layout";
 
 interface EventMaterializerOptions {
   game: Game;
@@ -59,6 +62,16 @@ export class EventMaterializer {
      * switch statement in materialize() method.
      */
     this.eventMaterializers = new Map([
+      [
+        M2EventType.I18nLocaleChange,
+        ((event: I18nLocaleChangeEvent) => {
+          if (!this.game.i18n)
+            throw new M2Error(
+              "Cannot replay locale change before I18n configuration",
+            );
+          this.game.i18n.locale = event.locale;
+        }) as EventMaterializerFunction,
+      ],
       [
         M2EventType.NodeNew,
         this.materializeNodeNewEvent.bind(this) as EventMaterializerFunction,
@@ -148,11 +161,11 @@ export class EventMaterializer {
     );
     if (!node) {
       console.log(
-        `EventMaterializer: composite node of type ${event.compositeType} with uuid ${event.target} not found when handling CompositeEvent ${event.compositeEventType}`,
+        `EventMaterializer: composite node of type ${event.compositeType} with uuid ${event.target.toString()} not found when handling CompositeEvent ${event.compositeEventType}`,
       );
     } else {
       if (node.type === M2NodeType.Composite) {
-        (node as Composite).handleCompositeEvent(event as CompositeEvent);
+        (node as Composite).handleCompositeEvent(event);
       } else {
         throw new M2Error(
           `EventMaterializer: node was expected to be composite, but was of type ${node.type}`,
@@ -162,10 +175,16 @@ export class EventMaterializer {
   }
 
   private materializeNodeNewEvent(nodeNewEvent: M2NodeNewEvent) {
+    const options = nodeNewEvent.nodeOptions;
     const node = this.nodeFactory.createNode(
       nodeNewEvent.nodeType,
       nodeNewEvent.compositeType,
-      nodeNewEvent.nodeOptions,
+      options.layout === undefined
+        ? options
+        : {
+            ...options,
+            layout: snapshotLayout(options.layout),
+          },
     );
     if (node.type === M2NodeType.Scene) {
       if (node.name === Constants.FREE_NODES_SCENE_NAME) {
@@ -199,7 +218,9 @@ export class EventMaterializer {
        */
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (node as any)[nodePropertyChangeEvent.property] =
-        nodePropertyChangeEvent.value;
+        nodePropertyChangeEvent.property === "layout"
+          ? snapshotLayout(nodePropertyChangeEvent.value as Layout)
+          : nodePropertyChangeEvent.value;
     } else {
       throw new M2Error(
         `EventMaterializer: on node ${node.name}, type ${node.type}, nodePropertyChangeEvent tried to set unknown property ${nodePropertyChangeEvent.property} to value ${JSON.stringify(nodePropertyChangeEvent.value)}`,

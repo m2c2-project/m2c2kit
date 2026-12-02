@@ -7,9 +7,8 @@ import { IDrawable } from "./IDrawable";
 import { DrawableOptions } from "./DrawableOptions";
 import { Action } from "./Action";
 import { Layout } from "./Layout";
-import { ConstraintType } from "./ConstraintType";
-import { LayoutConstraint } from "./LayoutConstraint";
-import { Constraints } from "./Constraints";
+import { isLayoutDrawable } from "./LayoutReadiness";
+import { visitNodeLifecycle, wasLifecycleVisited } from "./NodeLifecycle";
 import { TextOptions } from "./TextOptions";
 import { IText } from "./IText";
 import { Size } from "./Size";
@@ -35,6 +34,8 @@ import { Timer } from "./Timer";
 import { Equal } from "./Equal";
 import { M2c2KitHelpers } from "./M2c2KitHelpers";
 import { M2Error } from "./M2Error";
+import { ConstraintType } from "./ConstraintType";
+import { matchesLayoutSnapshot, snapshotLayout } from "./LayoutSnapshot";
 
 function handleDrawableOptions(
   drawable: IDrawable,
@@ -101,7 +102,24 @@ export abstract class M2Node implements M2NodeOptions {
   protected _isUserInteractionEnabled = false;
   protected _draggable = false;
   protected _hidden = false;
-  layout: Layout = {};
+  private _layout: Layout = {};
+  private observedLayout: Layout = {};
+
+  get layout(): Layout {
+    return this._layout;
+  }
+  set layout(layout: Layout) {
+    this._layout = layout;
+  }
+
+  /** @internal Coalesce setter/nested edits at the geometry boundary. */
+  observeLayout(): void {
+    const layout = this.layout;
+    if (matchesLayoutSnapshot(layout, this.observedLayout)) return;
+    const snapshot = snapshotLayout(layout);
+    this.observedLayout = snapshot;
+    this.savePropertyChangeEvent("layout", snapshotLayout(snapshot));
+  }
 
   _game?: Game;
   parent?: M2Node;
@@ -206,6 +224,9 @@ export abstract class M2Node implements M2NodeOptions {
    * Save the node's construction event in the event store.
    */
   protected saveNodeNewEvent(): void {
+    // Detached construction events must retain their original layout even if
+    // the live options are mutated before attachment flushes the event queue.
+    this.observedLayout = snapshotLayout(this.layout);
     if (this.isPartOfComposite) {
       return;
     }
@@ -220,7 +241,10 @@ export abstract class M2Node implements M2NodeOptions {
           : undefined,
       timestamp: this.constructionTimeStamp,
       iso8601Timestamp: this.constructionIso8601TimeStamp,
-      nodeOptions: this.completeNodeOptions,
+      nodeOptions: {
+        ...this.completeNodeOptions,
+        layout: snapshotLayout(this.layout),
+      },
       sequence: this.constructionSequence,
     };
     this.saveEvent(nodeNewEvent);
@@ -278,7 +302,7 @@ export abstract class M2Node implements M2NodeOptions {
   get game(): Game {
     const findParentScene = (node: M2Node): Scene => {
       if (!node.parent) {
-        throw new M2Error(`Node ${this} has not been added to a scene.`);
+        throw new M2Error(`Node ${this.toString()} has not been added to a scene.`);
       } else if (node.parent.type === M2NodeType.Scene) {
         return node.parent as Scene;
       } else {
@@ -463,7 +487,7 @@ export abstract class M2Node implements M2NodeOptions {
       this.children = this.children.filter((c) => c !== child);
     } else {
       throw new M2Error(
-        `cannot remove node ${child} from parent ${this} because the node is not currently a child of the parent`,
+        `cannot remove node ${child.toString()} from parent ${this.toString()} because the node is not currently a child of the parent`,
       );
     }
 
@@ -489,7 +513,7 @@ export abstract class M2Node implements M2NodeOptions {
     children.forEach((child) => {
       if (!this.children.includes(child)) {
         throw new M2Error(
-          `cannot remove node ${child} from parent ${this} because the node is not currently a child of the parent`,
+          `cannot remove node ${child.toString()} from parent ${this.toString()} because the node is not currently a child of the parent`,
         );
       }
       this.removeChild(child);
@@ -810,124 +834,6 @@ export abstract class M2Node implements M2NodeOptions {
     this.eventListeners.push(eventListener as M2NodeEventListener<M2NodeEvent>);
   }
 
-  private parseLayoutConstraints(
-    constraints: Constraints,
-    allGameNodes: Array<M2Node>,
-  ): Array<LayoutConstraint> {
-    const layoutConstraints = new Array<LayoutConstraint>();
-
-    // create an array of all possible constraintType enum values
-    const constraintTypes = Object.values(ConstraintType);
-
-    // for every possible constraint type, check if the provided
-    // constraints object has that type. If it does, create a
-    // LayoutConstraint object that describes it.
-    // (a layoutConstraint object, which is an instance of the
-    // LayoutConstraint CLASS, is easier to work with than the values in
-    // the constraints object, which is defined by the Constraints INTERFACE)
-    //
-    constraintTypes.forEach((constraintType) => {
-      if (constraints[constraintType] !== undefined) {
-        let node: M2Node | undefined;
-        let additionalExceptionMessage = "";
-
-        if (typeof constraints[constraintType] === "object") {
-          node = constraints[constraintType] as M2Node;
-        } else {
-          const nodeName = constraints[constraintType] as string;
-          node = allGameNodes
-            .filter((e) => e.name === nodeName || e.uuid === nodeName)
-            .find(Boolean);
-          if (!node) {
-            node = this.game.materializedNodes
-              .filter((e) => e.name === nodeName || e.uuid === nodeName)
-              .find(Boolean);
-          }
-          additionalExceptionMessage = `. sibling node named "${nodeName}" has not been added to the game object`;
-        }
-
-        if (node === undefined) {
-          throw new M2Error(
-            "could not find sibling node for constraint" +
-              additionalExceptionMessage,
-          );
-        }
-
-        const layoutConstraint = new LayoutConstraint(constraintType, node);
-        layoutConstraints.push(layoutConstraint);
-      }
-    });
-
-    return layoutConstraints;
-  }
-
-  private calculateYFromConstraint(
-    constraint: LayoutConstraint,
-    marginTop: number,
-    marginBottom: number,
-    scale: number,
-  ): number {
-    // no matter what the constraint, we start with the alter's position
-    let y = constraint.alterNode.absolutePosition.y;
-
-    if (constraint.alterNodeMinimum) {
-      // we're constraining to the alter's minimum (top)
-      // if the alter is NOT a scene, then to get the top of the alter
-      // we have to subtract half of the alter's height because positions
-      // are relative to the alter's anchor
-      // TODO: don't assume .5 ANCHOR
-      // But if the alter IS a scene, there's no need to make this
-      // calculate because the scene is the root coordinate system and
-      // it's top by definition is 0
-      if (!(constraint.alterNode.type === M2NodeType.Scene)) {
-        y = y - constraint.alterNode.size.height * 0.5 * scale;
-      }
-    } else {
-      if (!(constraint.alterNode.type === M2NodeType.Scene)) {
-        y = y + constraint.alterNode.size.height * 0.5 * scale;
-      } else {
-        y = y + constraint.alterNode.size.height * scale;
-      }
-    }
-    if (constraint.focalNodeMinimum) {
-      y = y + this.size.height * 0.5 * scale;
-      y = y + marginTop * scale;
-    } else {
-      y = y - this.size.height * 0.5 * scale;
-      y = y - marginBottom * scale;
-    }
-    return y;
-  }
-
-  private calculateXFromConstraint(
-    constraint: LayoutConstraint,
-    marginStart: number,
-    marginEnd: number,
-    scale: number,
-  ): number {
-    let x = constraint.alterNode.absolutePosition.x;
-
-    if (constraint.alterNodeMinimum) {
-      if (!(constraint.alterNode.type === M2NodeType.Scene)) {
-        x = x - constraint.alterNode.size.width * 0.5 * scale;
-      }
-    } else {
-      if (!(constraint.alterNode.type === M2NodeType.Scene)) {
-        x = x + constraint.alterNode.size.width * 0.5 * scale;
-      } else {
-        x = x + constraint.alterNode.size.width * scale;
-      }
-    }
-    if (constraint.focalNodeMinimum) {
-      x = x + this.size.width * 0.5 * scale;
-      x = x + marginStart * scale;
-    } else {
-      x = x - this.size.width * 0.5 * scale;
-      x = x - marginEnd * scale;
-    }
-    return x;
-  }
-
   /**
    * Calculates the absolute alpha of the node, taking into account the
    * alpha of all ancestor parent nodes.
@@ -946,232 +852,32 @@ export abstract class M2Node implements M2NodeOptions {
   }
 
   update(): void {
-    if (this.needsInitialization) {
-      // note: the below initialize() function will be called on the DERIVED CLASS's initialize(),
-      // never this base abstract M2Node
-      this.initialize();
-      /**
-       * Previously, we set this.needsInitialization to false here. However,
-       * we now let each node's initialize() method to determine when it is
-       * initialized. This is because some nodes are using assets that
-       * have deferred loading, and only the node knows when it has finished
-       * initialization.
-       */
-    }
+    visitNodeLifecycle(this, () => {
+      if (this.needsInitialization) this.initialize();
 
-    this.absoluteAlphaChange =
-      this.calculateAbsoluteAlpha(this.alpha, this.ancestors) -
-      this.absoluteAlpha;
-    this.absoluteAlpha += this.absoluteAlphaChange;
+      this.absoluteAlphaChange =
+        this.calculateAbsoluteAlpha(this.alpha, this.ancestors) -
+        this.absoluteAlpha;
+      this.absoluteAlpha += this.absoluteAlphaChange;
 
-    if (this.parent === undefined) {
-      // if there's no parent, then this node is a screen
-      this.absolutePosition.x = this.position.x * this.scale;
-      this.absolutePosition.y = this.position.y * this.scale;
-      this.absoluteScale = this.scale;
-    } else {
-      // this node has a parent; it inherits the parent's scale
-      this.absoluteScale = this.parent.absoluteScale * this.scale;
-
-      if (this.layout?.constraints === undefined) {
-        // node sets its position directly using its position property
-        this.absolutePosition.x =
-          this.parent.absolutePosition.x +
-          this.position.x * this.parent.absoluteScale;
-        this.absolutePosition.y =
-          this.parent.absolutePosition.y +
-          this.position.y * this.parent.absoluteScale;
-      } else {
-        // node sets its position using layout approach, with constraints.
-        // this is much more complicated than using only the node's
-        // position property.
-        const horizontalBias = this.layout?.constraints?.horizontalBias ?? 0.5;
-        const verticalBias = this.layout?.constraints?.verticalBias ?? 0.5;
-        const marginTop = this.layout?.marginTop ?? 0;
-        const marginBottom = this.layout?.marginBottom ?? 0;
-        const marginStart = this.layout?.marginStart ?? 0;
-        const marginEnd = this.layout?.marginEnd ?? 0;
-
-        const layoutConstraints = this.parseLayoutConstraints(
-          this.layout?.constraints,
-          //this.parentScene.game.nodes
-          this.parentSceneAsNode.descendants,
-        );
-
-        const scale = this.parent.absoluteScale;
-
-        const yPositions = layoutConstraints
-          .filter((constraint) => constraint.verticalConstraint)
-          .map((constraint) =>
-            this.calculateYFromConstraint(
-              constraint,
-              marginTop,
-              marginBottom,
-              scale,
-            ),
-          );
-
-        if (yPositions.length === 0) {
-          // log a warning of there being no y constraint
-        } else if (yPositions.length === 1) {
-          this.absolutePosition.y = yPositions[0];
-        } else if (yPositions.length === 2) {
-          this.absolutePosition.y =
-            Math.min(yPositions[0], yPositions[1]) +
-            verticalBias * Math.abs(yPositions[0] - yPositions[1]);
-        } else {
-          // log a warning of there being too many y constraints
-        }
-
-        const xPositions = layoutConstraints
-          .filter((constraint) => !constraint.verticalConstraint)
-          .map((constraint) =>
-            this.calculateXFromConstraint(
-              constraint,
-              marginStart,
-              marginEnd,
-              scale,
-            ),
-          );
-
-        if (xPositions.length === 0) {
-          // log a warning of there being no x constraint
-        } else if (xPositions.length === 1) {
-          this.absolutePosition.x = xPositions[0];
-        } else if (xPositions.length === 2) {
-          this.absolutePosition.x =
-            Math.min(xPositions[0], xPositions[1]) +
-            horizontalBias * Math.abs(xPositions[0] - xPositions[1]);
-        } else {
-          // log a warning of there being too many x constraints
-        }
-      }
-    }
-
-    this.actions.forEach((action) =>
-      Action.evaluateAction(
-        action,
-        this,
-        m2c2Globals.now,
-        m2c2Globals.deltaTime,
-      ),
-    );
-
-    // Update the node's children
-    //
-    // If a node uses positioning based only on the position property,
-    // it does not matter in what order the children are updated. If the
-    // node uses layout constraints, however, one sibling's position
-    // may depend on another (e.g., the top of node A is the bottom of
-    // node B). The update of siblings must be properly ordered so that
-    // dependencies are resolved prior to the positioning calculations (e.g.,
-    // we must update node B before we update node A).
-    //
-    // We can solve this by modeling sibling constraint dependencies as a
-    // Directed acyclic graph (DAG) and applying a topological sort.
-    // We then update the siblings in the topological sort reverse order
-    // (Why reverse order? The topological sort is ordered so that vertexes
-    // with in degree 0 come first; these are the vertexes whose positions
-    // depend on others, but no other vertexes depend on them for
-    // positioning. We must update these last).
-    //
-    /**
-     * Get the uuids of all the sibling nodes that this focal
-     * node's constraints depend on. Ignore parent constraints, because
-     * the parent will have been updated already.
-     *
-     * @param parent - The focal node's parent
-     * @param constraints - The focal node's constraints
-     * @returns Array<string> - the uuids of the siblings the focal node depends on
-     */
-    function getSiblingConstraintUuids(
-      parent: M2Node,
-      constraints: Constraints | undefined,
-    ): Array<string> {
-      const uuids = new Array<string>();
-      if (constraints === undefined) {
-        return uuids;
-      }
-      const constraintTypes = Object.values(ConstraintType);
-      constraintTypes.forEach((constraint) => {
-        if (constraints[constraint] !== undefined) {
-          let siblingConstraint: M2Node | undefined;
-          let additionalExceptionMessage = "";
-
-          if (typeof constraints[constraint] === "object") {
-            siblingConstraint = constraints[constraint] as M2Node;
-          } else {
-            const nodeName = constraints[constraint] as string;
-            let allGameNodes: Array<M2Node>;
-            if (parent.type === M2NodeType.Scene) {
-              //allGameNodes = (parent as Scene).game.nodes;
-              allGameNodes = parent.descendants;
-            } else {
-              //allGameNodes = parent.parentScene.game.nodes;
-              allGameNodes = parent.parentSceneAsNode.descendants;
-            }
-            siblingConstraint = allGameNodes
-              .filter((e) => e.name === nodeName || e.uuid === nodeName)
-              .find(Boolean);
-
-            if (siblingConstraint === undefined) {
-              siblingConstraint = parent.game.materializedNodes
-                .filter((e) => e.name === nodeName || e.uuid === nodeName)
-                .find(Boolean);
-            }
-
-            if (siblingConstraint === undefined) {
-              additionalExceptionMessage = `. sibling node named "${nodeName}" has not been added to the game object`;
-            }
-          }
-
-          if (siblingConstraint === undefined) {
-            throw new M2Error(
-              "error getting uuid of sibling constraint" +
-                additionalExceptionMessage,
-            );
-          }
-
-          // as of now, we only need to get uuids of siblings because
-          // we don't allow nested layouts
-          // TODO: allow nested layouts.
-          if (siblingConstraint !== parent) {
-            uuids.push(siblingConstraint.uuid);
-          }
-        }
-      });
-      return uuids;
-    }
-
-    // Model the DAG in a Map where the key is the uuid of the focal node,
-    // and the value is an array of other node uuids that this focal node
-    // depends on for layout
-    const adjList = new Map<string, string[]>();
-    this.children.forEach((child) => {
-      adjList.set(
-        child.uuid,
-        getSiblingConstraintUuids(this, child.layout?.constraints),
+      this.actions.forEach((action) =>
+        Action.evaluateAction(
+          action,
+          this,
+          m2c2Globals.now,
+          m2c2Globals.deltaTime,
+        ),
       );
+
+      // Lifecycle order is independent of layout dependencies. Snapshot after
+      // this node's work, retaining the established reverse insertion order.
+      // Nodes added after this snapshot wait until the next traversal.
+      const children = [...this.children].reverse();
+      for (const child of children) {
+        if (child.parent === this && !wasLifecycleVisited(child))
+          child.update();
+      }
     });
-
-    const sortedUuids = this.findTopologicalSort(adjList);
-    if (sortedUuids.length > 0) {
-      const uuidsInUpdateOrder = sortedUuids.reverse();
-      const childrenInUpdateOrder = new Array<M2Node>();
-
-      uuidsInUpdateOrder.forEach((uuid) => {
-        const child = this.children
-          .filter((c) => c.uuid === uuid)
-          .find(Boolean);
-        if (child === undefined) {
-          throw new M2Error("error in dag topological sort");
-        }
-        childrenInUpdateOrder.push(child);
-      });
-      childrenInUpdateOrder.forEach((child) => child.update());
-    } else {
-      this.children.forEach((child) => child.update());
-    }
   }
 
   /**
@@ -1210,9 +916,12 @@ export abstract class M2Node implements M2NodeOptions {
   drawChildren(canvas: Canvas): void {
     this.children
       .filter((child) => !child.hidden && child.isDrawable)
-      .map((child) => child as unknown as IDrawable)
+      .map((child) => child as unknown as IDrawable & M2Node)
       .sort((a, b) => a.zPosition - b.zPosition)
-      .forEach((child) => child.draw(canvas));
+      .forEach((child) => {
+        if (isLayoutDrawable(child)) child.draw(canvas);
+        else child.drawChildren(canvas);
+      });
   }
 
   /**
@@ -1263,11 +972,67 @@ export abstract class M2Node implements M2NodeOptions {
    * @remarks This is a deep recursive clone (node and children).
    * The uuid property of all duplicated nodes will be newly created,
    * because uuid must be unique.
+   * Duplication supports only subtrees without positional layout constraints.
+   * A relationship on any node (including composite content) throws before
+   * copying begins. Empty constraints, biases, and margins alone are allowed.
+   * Layout objects are copied independently. Explicit constructor UUIDs remain
+   * available for replay; duplicates always receive new UUIDs.
    *
    * @param newName - optional name of the new, duplicated node. If not
    * provided, name will be the new uuid
    */
   abstract duplicate(newName?: string): M2Node;
+
+  /** @internal Clone options without replay's explicit constructor UUID. */
+  protected getDuplicateNodeOptions(): M2NodeOptions {
+    this.assertCanDuplicate();
+    const options = this.getNodeOptions();
+    delete options.uuid;
+    return {
+      ...options,
+      position: { ...this.position },
+      layout: {
+        ...this.layout,
+        ...(this.layout?.constraints === undefined
+          ? {}
+          : { constraints: { ...this.layout.constraints } }),
+      },
+    };
+  }
+
+  /** @internal Includes logical content a composite has not yet attached. */
+  protected get duplicationChildren(): readonly M2Node[] {
+    return this.children;
+  }
+
+  private assertCanDuplicate(): void {
+    const pending: M2Node[] = [this];
+    const visited = new Set<M2Node>();
+    while (pending.length) {
+      const node = pending.pop();
+      if (node === undefined) {
+        throw new M2Error(
+          `Cannot duplicate ${this.toString()} because the traversal encountered an undefined node`,
+        );
+      }
+      if (visited.has(node)) continue;
+      visited.add(node);
+      if (node.type === M2NodeType.Barrier) {
+        throw new M2Error(
+          `Cannot duplicate ${this.toString()}: node ${node.toString()} is a reference-bearing barrier; duplication of constrained layouts is unsupported`,
+        );
+      }
+      const key = Object.values(ConstraintType).find(
+        (key) => node.layout?.constraints?.[key] !== undefined,
+      );
+      if (key) {
+        throw new M2Error(
+          `Cannot duplicate ${this.toString()}: node ${node.toString()} has positional constraint "${key}"; duplication of constrained layouts is unsupported`,
+        );
+      }
+      pending.push(...node.duplicationChildren);
+    }
+  }
 
   protected getNodeOptions(): M2NodeOptions {
     const nodeOptions = {
@@ -1291,11 +1056,12 @@ export abstract class M2Node implements M2NodeOptions {
         "getDrawableOptions() called object that is not IDrawable",
       );
     }
-    const drawableOptions = {
-      anchorPoint: (this as unknown as IDrawable).anchorPoint,
-      zPosition: (this as unknown as IDrawable).zPosition,
+    const drawable = this as unknown as IDrawable;
+    return {
+      // The anchor accessors forward writes to this node.
+      anchorPoint: { ...drawable.anchorPoint },
+      zPosition: drawable.zPosition,
     };
-    return drawableOptions;
   }
 
   protected getTextOptions(): TextOptions {
@@ -1303,13 +1069,17 @@ export abstract class M2Node implements M2NodeOptions {
       throw new M2Error("getTextOptions() called object that is not IText");
     }
 
-    const textOptions = {
-      text: (this as unknown as IText).text,
-      fontName: (this as unknown as IText).fontName,
-      fontColor: (this as unknown as IText).fontColor,
-      fontSize: (this as unknown as IText).fontSize,
+    const text = this as unknown as IText;
+    const interpolation = text.interpolation;
+    return {
+      text: text.text,
+      fontName: text.fontName,
+      fontColor: text.fontColor,
+      fontSize: text.fontSize,
+      localize: text.localize,
+      interpolation:
+        interpolation === undefined ? undefined : { ...interpolation },
     };
-    return textOptions;
   }
 
   /**
@@ -1338,7 +1108,7 @@ export abstract class M2Node implements M2NodeOptions {
   get parentSceneAsNode(): M2Node {
     if (this.type === M2NodeType.Scene) {
       throw new M2Error(
-        `Node ${this} is a scene and cannot have a parent scene`,
+        `Node ${this.toString()} is a scene and cannot have a parent scene`,
       );
     }
     if (this.parent && this.parent.type === M2NodeType.Scene) {
@@ -1346,7 +1116,7 @@ export abstract class M2Node implements M2NodeOptions {
     } else if (this.parent) {
       return this.parent.parentSceneAsNode;
     }
-    throw new M2Error(`Node ${this} has not been added to a scene`);
+    throw new M2Error(`Node ${this.toString()} has not been added to a scene`);
   }
 
   get size(): Size {
@@ -1491,76 +1261,5 @@ export abstract class M2Node implements M2NodeOptions {
   }
   set isPartOfComposite(value: boolean) {
     this._isPartOfComposite = value;
-  }
-
-  // from https://medium.com/@konduruharish/topological-sort-in-typescript-and-c-6d5ecc4bad95
-  /**
-   * For a given directed acyclic graph, topological ordering of the vertices will be identified using BFS
-   * @param adjList Adjacency List that represent a graph with vertices and edges
-   */
-  private findTopologicalSort(adjList: Map<string, string[]>): string[] {
-    const tSort: string[] = [];
-    const inDegree: Map<string, number> = new Map();
-
-    // find in-degree for each vertex
-    adjList.forEach((edges, vertex) => {
-      // If vertex is not in the map, add it to the inDegree map
-      if (!inDegree.has(vertex)) {
-        inDegree.set(vertex, 0);
-      }
-
-      edges.forEach((edge) => {
-        // Increase the inDegree for each edge
-        if (inDegree.has(edge)) {
-          const inDegreeCount = inDegree.get(edge);
-          if (inDegreeCount === undefined) {
-            throw new M2Error(`Could not find inDegree for edge ${edge}`);
-          }
-          inDegree.set(edge, inDegreeCount + 1);
-        } else {
-          inDegree.set(edge, 1);
-        }
-      });
-    });
-
-    // Queue for holding vertices that has 0 inDegree Value
-    const queue: string[] = [];
-    inDegree.forEach((degree, vertex) => {
-      // Add vertices with inDegree 0 to the queue
-      if (degree == 0) {
-        queue.push(vertex);
-      }
-    });
-
-    // Traverse through the leaf vertices
-    while (queue.length > 0) {
-      const current = queue.shift();
-      if (current === undefined) {
-        throw "current vertex is undefined";
-      }
-      tSort.push(current);
-      // Mark the current vertex as visited and decrease the inDegree for the edges of the vertex
-      // Imagine we are deleting this current vertex from our graph
-      if (adjList.has(current)) {
-        adjList.get(current)?.forEach((edge) => {
-          const inDegreeCount = inDegree.get(edge);
-          if (inDegreeCount === undefined) {
-            throw new M2Error(`Could not find inDegree for edge ${edge}`);
-          }
-          if (inDegree.has(edge) && inDegreeCount > 0) {
-            // Decrease the inDegree for the adjacent vertex
-            const newDegree = inDegreeCount - 1;
-            inDegree.set(edge, newDegree);
-
-            // if inDegree becomes zero, we found new leaf node.
-            // Add to the queue to traverse through its edges
-            if (newDegree == 0) {
-              queue.push(edge);
-            }
-          }
-        });
-      }
-    }
-    return tSort;
   }
 }

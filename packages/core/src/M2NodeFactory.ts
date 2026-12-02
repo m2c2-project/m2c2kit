@@ -7,6 +7,9 @@ import { Sprite } from "./Sprite";
 import { M2c2KitHelpers } from "./M2c2KitHelpers";
 import { M2NodeClassRegistry } from "./M2NodeClassRegistry";
 import { M2Error } from "./M2Error";
+import { Guideline } from "./Guideline";
+import { Barrier } from "./Barrier";
+import type { M2NodeConstructor } from "./M2NodeConstructor";
 
 export class M2NodeFactory {
   /**
@@ -15,6 +18,12 @@ export class M2NodeFactory {
    */
   constructor() {
     M2c2KitHelpers.registerM2NodeClass(Label, Shape, Sprite, Scene, TextLine);
+    // Registry inputs are intentionally generic; Guideline validates its
+    // required options when materialized, just as it does in live construction.
+    M2c2KitHelpers.registerM2NodeClass(
+      Guideline as unknown as M2NodeConstructor,
+      Barrier as unknown as M2NodeConstructor,
+    );
     /**
      * We did not register the Composite node class here because it is not
      * a node that can be created directly (it's an abstract class). Instead,

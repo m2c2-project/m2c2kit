@@ -40,6 +40,7 @@ export class LayoutConstraint {
   alterNodeMinimum = false;
 
   verticalTypes = [
+    ConstraintType.baselineToBaselineOf,
     ConstraintType.topToTopOf,
     ConstraintType.topToBottomOf,
     ConstraintType.bottomToTopOf,

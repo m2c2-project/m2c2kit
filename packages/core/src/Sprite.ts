@@ -5,10 +5,12 @@ import { M2NodeType } from "./M2NodeType";
 import { SpriteOptions } from "./SpriteOptions";
 import { M2Image, M2ImageStatus } from "./M2Image";
 import { CanvasKitHelpers } from "./CanvasKitHelpers";
+import { applyPaintOpacity } from "./PaintOpacity";
 import { M2c2KitHelpers } from "./M2c2KitHelpers";
 import { Equal } from "./Equal";
 import { Point } from "./Point";
 import { M2Error } from "./M2Error";
+import { registerLayoutReadiness, readyLayoutValue } from "./LayoutReadiness";
 
 export class Sprite extends M2Node implements IDrawable, SpriteOptions {
   readonly type = M2NodeType.Sprite;
@@ -35,6 +37,28 @@ export class Sprite extends M2Node implements IDrawable, SpriteOptions {
     if (options.imageName !== undefined) {
       this.imageName = options.imageName;
     }
+    registerLayoutReadiness(
+      this,
+      () => {
+        const image = this.game.imageManager.getImage(this.imageName);
+        if (!image || image.status === M2ImageStatus.Error) {
+          throw new M2Error(
+            `Layout Sprite ${this.toString()}: image "${this.imageName}" is missing or failed to load`,
+          );
+        }
+        const size =
+          this.m2Image === image && !this.needsInitialization
+            ? this.size
+            : image;
+        return {
+          width: readyLayoutValue(size.width),
+          height: readyLayoutValue(size.height),
+        };
+      },
+      () =>
+        this.m2Image?.status === M2ImageStatus.Ready &&
+        !!this.m2Image.canvaskitImage,
+    );
 
     this.saveNodeNewEvent();
   }
@@ -57,6 +81,19 @@ export class Sprite extends M2Node implements IDrawable, SpriteOptions {
     }
     this.size.width = this.m2Image.width;
     this.size.height = this.m2Image.height;
+    if (this.m2Image.status === M2ImageStatus.Error) {
+      throw new M2Error(
+        `Sprite ${this.toString()}: image "${this.imageName}" failed to load`,
+      );
+    }
+    // Loading belongs to lifecycle work, so readiness gates never prevent it.
+    if (this.m2Image.status === M2ImageStatus.Deferred) {
+      void this.game.imageManager
+        .prepareDeferredImage(this.m2Image)
+        .catch(() => {
+          // The next geometry pass reports the asset error with node identity.
+        });
+    }
     if (!this._paint) {
       this.paint = new this.canvasKit.Paint();
     }
@@ -151,20 +188,12 @@ export class Sprite extends M2Node implements IDrawable, SpriteOptions {
    */
   override duplicate(newName?: string): Sprite {
     const dest = new Sprite({
-      ...this.getNodeOptions(),
+      ...this.getDuplicateNodeOptions(),
       ...this.getDrawableOptions(),
       imageName: this.imageName,
       name: newName,
     });
-
-    if (this.children.length > 0) {
-      dest.children = this.children.map((child) => {
-        const clonedChild = child.duplicate();
-        clonedChild.parent = dest;
-        return clonedChild;
-      });
-    }
-
+    for (const child of this.children) dest.addChild(child.duplicate());
     return dest;
   }
 
@@ -189,10 +218,6 @@ export class Sprite extends M2Node implements IDrawable, SpriteOptions {
             this.size.height * this.anchorPoint.y * this.absoluteScale) *
           drawScale;
 
-        if (this.absoluteAlphaChange !== 0) {
-          this.paint.setAlphaf(this.absoluteAlpha);
-        }
-
         if (
           this.m2Image.status === M2ImageStatus.Ready &&
           this.m2Image.canvaskitImage
@@ -200,7 +225,9 @@ export class Sprite extends M2Node implements IDrawable, SpriteOptions {
           if (this.m2Image.isFallback) {
             this.drawFallbackImageBorder(canvas);
           }
-          canvas.drawImage(this.m2Image.canvaskitImage, x, y, this.paint);
+          const paint = this.paint;
+          applyPaintOpacity(paint, this.absoluteAlpha);
+          canvas.drawImage(this.m2Image.canvaskitImage, x, y, paint);
         } else {
           if (this.m2Image.status === M2ImageStatus.Deferred) {
             console.log(
@@ -281,6 +308,7 @@ export class Sprite extends M2Node implements IDrawable, SpriteOptions {
       0,
       0,
     );
+    applyPaintOpacity(paint, this.absoluteAlpha);
     canvas.drawRRect(rect, paint);
   }
 }

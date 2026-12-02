@@ -624,19 +624,21 @@ export class M2c2KitHelpers {
     // TODO: NEEDS TO BE FIXED FOR ANCHOR POINTS OTHER THAN (.5, .5)
     // TODO: TEST THIS FURTHER
 
-    let width = node.size.width;
-    let height = node.size.height;
+    let width: number;
+    let height: number;
 
     if (
       node.type === M2NodeType.Shape &&
       (node as Shape).shapeType === ShapeType.Circle
     ) {
       const radius = (node as Shape).circleOfRadius;
-      if (!radius) {
-        throw "circleOfRadius is undefined";
+      if (radius === undefined) {
+        throw new M2Error("circleOfRadius is undefined");
       }
       width = radius * 2;
       height = radius * 2;
+    } else {
+      ({ width, height } = node.size);
     }
 
     const xMin = node.absolutePosition.x - width * anchorPoint.x * scale;
