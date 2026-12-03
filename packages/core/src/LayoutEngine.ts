@@ -16,7 +16,10 @@ import type {
   LayoutValidationContext,
 } from "./Plugin";
 import type { Label } from "./Label";
-import { measureLabel } from "./LabelMeasurement";
+import {
+  getIntrinsicLabelInsetProvider,
+  measureLabel,
+} from "./LabelMeasurement";
 import type { LayoutMeasurement } from "./LayoutMeasurement";
 import type { TextLine } from "./TextLine";
 import { measureTextLine } from "./TextLineMeasurement";
@@ -495,6 +498,10 @@ export function compileLayout(
         );
       } else {
         const dimension = axis === "x" ? "width" : "height";
+        const insetProvider =
+          axis === "x" && node.type === M2NodeType.Label && !wrapping.has(node)
+            ? getIntrinsicLabelInsetProvider(node)
+            : undefined;
         const focalAnchor = layoutAnchor(node, axis);
         const bias =
           (axis === "x"
@@ -525,20 +532,25 @@ export function compileLayout(
           ];
         });
         add(node, axis, dependencies, (values) => {
+          const focalSize = values.get(taskId(node, dimension))!;
+          const insets = insetProvider?.(focalSize);
           let start: number | undefined;
           let end: number | undefined;
           for (const c of captured) {
+            const inset = c.focalMinimum
+              ? insets?.marginStart
+              : insets?.marginEnd;
             const candidate = layoutCandidate({
               targetCoordinate: values.get(taskId(c.target, axis))!,
               targetSize: values.get(taskId(c.target, dimension))!,
               targetScale: values.get(taskId(c.target, "scale"))!,
               targetAnchor: c.targetAnchor,
               targetMinimum: c.targetMinimum,
-              focalSize: values.get(taskId(node, dimension))!,
+              focalSize,
               focalScale: values.get(taskId(node, "scale"))!,
               focalAnchor,
               focalMinimum: c.focalMinimum,
-              margin: c.margin,
+              margin: c.margin + (inset ?? 0),
               parentScale: values.get(taskId(parent, "scale"))!,
             });
             if (!Number.isFinite(candidate))

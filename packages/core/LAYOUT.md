@@ -468,6 +468,12 @@ equality controls event emission only.
   published paragraph at the same width and sizing mode until preparation
   invalidates it. A fresh paragraph stays staged until the pass succeeds.
   [LayoutEngine.ts](src/LayoutEngine.ts) · [Label.ts](src/Label.ts)
+- **Intrinsic Label insets resolve during positioning.** The compiler uses
+  `getIntrinsicLabelInsetProvider()` for intrinsic-width Labels with horizontal
+  constraints. The X task passes the pure callback the measured local width and
+  adds the returned insets to the authored margins in parent units. Button uses
+  this to center overlapping text and image bounds within the same layout pass.
+  [LabelMeasurement.ts](src/LabelMeasurement.ts) · [LayoutEngine.ts](src/LayoutEngine.ts)
 - **Baseline validation is per measured endpoint.** The paragraph task
   reads `getLineMetricsAt(0)` only for Labels in baseline relationships and
   converts the baseline to local logical units. CanvasKit's

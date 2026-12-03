@@ -249,7 +249,10 @@ export class Sprite extends M2Node implements IDrawable, SpriteOptions {
   }
 
   warmup(canvas: Canvas): void {
-    if (this.m2Image?.status === M2ImageStatus.Ready) {
+    if (
+      this.game.imageManager.getImage(this.imageName)?.status ===
+      M2ImageStatus.Ready
+    ) {
       this.initialize();
       if (!this.m2Image) {
         throw new M2Error(

@@ -24,7 +24,12 @@ import { Equal } from "./Equal";
 import { Point } from "./Point";
 import { M2Error } from "./M2Error";
 import { LayoutResolver } from "./LayoutResolver";
-import { LabelMeasurement, registerLabelMeasurement } from "./LabelMeasurement";
+import {
+  type LabelInsetProvider,
+  type LabelMeasurement,
+  registerIntrinsicLabelInsets,
+  registerLabelMeasurement,
+} from "./LabelMeasurement";
 import {
   pendingLayoutValue,
   readyLayoutValue,
@@ -867,6 +872,17 @@ export class Label extends M2Node implements IDrawable, IText, LabelOptions {
       "preferredMaxLayoutWidth",
       preferredMaxLayoutWidth,
     );
+  }
+
+  /**
+   * Adds horizontal margins when placing this label at its intrinsic width.
+   * The provider receives the measured width in the label's logical units and
+   * returns extra margins in the parent's logical units. It must be pure.
+   *
+   * @internal
+   */
+  setIntrinsicHorizontalInsets(provider: LabelInsetProvider): void {
+    registerIntrinsicLabelInsets(this, provider);
   }
 
   get backgroundColor(): RgbaColor | undefined {

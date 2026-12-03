@@ -1,4 +1,6 @@
 import type { M2Node } from "./M2Node";
+import type { Label } from "./Label";
+import type { Layout } from "./Layout";
 import type { LayoutValue } from "./LayoutTask";
 import type { LayoutMeasurement } from "./LayoutMeasurement";
 import { M2Error } from "./M2Error";
@@ -29,4 +31,21 @@ export function measureLabel(
   }
 
   return measurer(width, exact);
+}
+
+export type LabelInsetProvider = (
+  measuredWidth: number,
+) => Pick<Layout, "marginStart" | "marginEnd">;
+
+const insetProviders = new WeakMap<M2Node, LabelInsetProvider>();
+
+export function registerIntrinsicLabelInsets(
+  label: Label,
+  provider: LabelInsetProvider,
+): void {
+  insetProviders.set(label, provider);
+}
+
+export function getIntrinsicLabelInsetProvider(node: M2Node) {
+  return insetProviders.get(node);
 }
