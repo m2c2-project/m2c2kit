@@ -1,0 +1,14 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "include": ["."],
+  "exclude": ["browser"],
+  "files": ["../../../core/src/global-augmentation.d.ts"],
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "types": ["jest", "node"],
+    "paths": {
+      "@m2c2kit/*": ["../../../*/src"]
+    }
+  }
+}

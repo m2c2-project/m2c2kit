@@ -13,6 +13,7 @@ const jestConfig: JestConfigWithTsJest = {
   collectCoverage: true,
   collectCoverageFrom: [
     "packages/core/src/**/*.{js,jsx,ts,tsx}",
+    "packages/addons/src/**/*.{js,jsx,ts,tsx}",
     "packages/session/src/**/*.{js,jsx,ts,tsx}",
     "packages/survey/src/**/*.{js,jsx,ts,tsx}",
     "packages/physics/src/**/*.{js,jsx,ts,tsx}",
@@ -71,6 +72,42 @@ const jestConfig: JestConfigWithTsJest = {
              * We do the same for @m2c2kit/session, @m2c2kit/survey,
              * and @m2c2kit/physics because they import @m2c2kit/core.
              */
+            diagnostics: {
+              ignoreCodes: [1343],
+            },
+            astTransformers: {
+              before: [
+                {
+                  path: "ts-jest-mock-import-meta",
+                  options: {
+                    metaObjectReplacement: { url: "https://www.url.com" },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      testEnvironment: "jsdom",
+      moduleNameMapper: {
+        "@m2c2kit/(.*)$": "<rootDir>/packages/$1/src",
+      },
+    },
+    {
+      displayName: { name: "@m2c2kit/addons", color: "magenta" },
+      roots: ["<rootDir>/packages/addons"],
+      moduleFileExtensions: ["ts", "tsx", "js", "jsx"],
+      testMatch: [
+        "<rootDir>/packages/addons/src/__tests__/**/*.(spec|test).(ts|tsx|js)",
+      ],
+      testPathIgnorePatterns: ["/__tests__/browser/"],
+      transform: {
+        "^.+\\.tsx?$": [
+          "ts-jest",
+          {
+            useESM: true,
+            testLocationInResults: false,
+            tsconfig: "<rootDir>/packages/addons/src/__tests__/tsconfig.json",
             diagnostics: {
               ignoreCodes: [1343],
             },

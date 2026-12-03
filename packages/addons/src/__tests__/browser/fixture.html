@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Button browser fixture</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "@m2c2kit/addons": "/@m2c2kit/addons/dist/index.js",
+          "@m2c2kit/core": "/@m2c2kit/core/dist/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="m2c2kit-canvas"></canvas>
+    <script type="module" src="/fixture.mjs"></script>
+  </body>
+</html>
