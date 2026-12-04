@@ -2,6 +2,9 @@
   "name": "@m2c2kit/upload",
   "version": "0.1.1",
   "description": "Durable upload queue for data stored on device",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "dist/index.js",
   "module": "dist/index.js",
   "type": "module",
