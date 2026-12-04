@@ -4,6 +4,214 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## `@m2c2kit/core` [0.3.38] - 2026-12-04
+
+### Added
+
+- Relative layout constraints can reference nodes across containers in the same scene by object, UUID, or name. Each axis is resolved independently, using the nodes' anchors and scales. See the [relative layout guide](packages/core/LAYOUT.md).
+- `Guideline` provides a horizontal or vertical target at an offset or percentage of its parent's bounds. `Barrier` provides a target at the outermost edge of a group of nodes.
+- `baselineToBaselineOf` aligns the first lines of two `Label` nodes. `TextLine` measures its text for layout and hit testing when `width` is omitted.
+- Recordings made with the new layout engine preserve changes to constraints and locale during a game.
+- Optional `Plugin.validateLayout()` method for checking constraints and sizing before layout is applied.
+- `Game.addTrialFile()` attaches a browser `File` to the current trial. Trial result events provide the current trial's attachments in `newFiles` and all trial attachments so far in `files`.
+
+### Changed
+
+- A breaking change is that `GameOptions.keyValueStore` and `IKeyValueStore` replace `dataStores` and `IDataStore`. Use `game.hasKeyValueStore()` to check whether a store is configured.
+- Game store methods now take an options object, e.g., `game.storeGetItem({ key: "locale" })`. The default scope is `activity`. Use `global` to share a key across activities in the same study. `storeItemsKeys()` returns keys without their storage prefixes.
+- Custom activities must now supply `documentUuid`, `newFiles`, and `files` on `ActivityResultsEvent`. The UUID matches `newData.document_uuid`. Games reserve `document_uuid` in trial and scoring data and schemas.
+- Game end and cancel callbacks now receive result fields under `event.results`, e.g., use `event.results.data` in place of `event.data`.
+- For a `Label`, `layout.width: Dimensions.MatchConstraint` now wraps text between two required horizontal constraints. Use `preferredMaxLayoutWidth: 0` to wrap to the parent width minus margins. Unsupported `layout.width` and `layout.height` values now throw.
+- Layout is resolved after node updates and again after `afterUpdate` plugins. Nodes wait for required geometry or assets before drawing or receiving pointer input.
+- Layout now reports ambiguous targets and dependency cycles. Draggable nodes can serve as targets but cannot have positional constraints of their own. External constraints can target a composite only by its outer bounds.
+- `duplicate()` now throws if the node or any descendant has positional constraints or is a `Barrier`.
+- `Uuid.generate()` requires Web Crypto. It uses `crypto.getRandomValues()` when `crypto.randomUUID()` is unavailable.
+- The game now loads `canvaskit-0.42.0.wasm`.
+- Requires Node.js 26 or later.
+
+### Fixed
+
+- Switching locales refreshes text and images even if an image from the previous locale finishes loading later.
+- `Sprite.warmup()` can warm an image before the first update and still warms drawable children when the sprite's own image is deferred.
+- Inherited opacity now preserves the alpha values set on fills, strokes, text, and backgrounds.
+- Circles with an off-center anchor now draw at the same position used for layout and hit testing. A circle with a zero radius allows taps to pass through.
+
+## `@m2c2kit/addons` [0.3.37] - 2026-12-04
+
+### Added
+
+- `Button` supports an image with or without text. Set `imageName` to a registered image and use `textLayout` and `imageLayout` to position the two parts.
+- `Button.strokeColor` and `Button.lineWidth` draw an optional outline.
+
+### Fixed
+
+- Resizing a `Button` keeps its background and tap area in sync. Replacing an image under the same name refreshes the button image and its position.
+- `Grid.duplicate()` preserves cell contents and their row and column assignments.
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/session` [0.3.20] - 2026-12-04
+
+### Changed
+
+- A breaking change is that `SessionOptions.dataStores` and `Session.dataStores` have been removed. Configure the key-value store on each game with `GameOptions.keyValueStore`.
+- `Session.onActivityData()` receives the document UUID and file attachments from the activity. Game end and cancel callbacks expose the complete results in `event.results`.
+- Requires Node.js 26 or later and `@m2c2kit/core` `^0.3.38`.
+
+## `@m2c2kit/physics` [0.1.25] - 2026-12-04
+
+### Changed
+
+- Relative layout can be used for a score display or other nodes independent of physics bodies. Constraints involving a body or a node below it, and constraints that position an ancestor of a body, now throw.
+- A `Label` sized to its parent or opposing constraints, or a `TextLine` with automatic width, cannot be a physics body or an ancestor of one.
+- Requires Node.js 26 or later and `@m2c2kit/core` `^0.3.38`.
+
+### Fixed
+
+- A physics body can be removed or replaced before its first update.
+
+## `@m2c2kit/data-calc` [0.8.9] - 2026-12-04
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/cli` [0.3.37] - 2026-12-04
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+### Fixed
+
+- CLI flags such as `--interactive=false` now honor explicit boolean values.
+- The CLI loads the schematics workflow through an exported Angular DevKit entry point, fixing `ERR_PACKAGE_PATH_NOT_EXPORTED` on startup.
+
+## `@m2c2kit/schematics` [0.1.37] - 2026-12-04
+
+### Changed
+
+- The `new` and `zip` schematics use Web Crypto to generate UUIDs.
+- Requires Node.js 26 or later.
+
+### Fixed
+
+- The `add`, `install`, and `new` schematics load with Angular DevKit's package exports.
+- The `static-site` schematic sends an authorization header for registry metadata and tarball downloads only when a nonblank token is available. This allows anonymous downloads from Verdaccio 7.
+
+## `@m2c2kit/embedding` [1.0.31] - 2026-12-04
+
+### Changed
+
+- Raised the minimum compatible versions of `@m2c2kit/core` to 0.3.38 and `@m2c2kit/session` to 0.3.20.
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/build-helpers` [0.3.34] - 2026-12-04
+
+### Added
+
+- `copyAssets()` copies `uploaderWorker.js` and `uploaderWorker.min.js` to the output folder when `@m2c2kit/upload` is included in the packages to copy.
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/db` [0.3.32] - 2026-12-04
+
+### Added
+
+- `LocalDatabase` accepts a `databaseName` option. The default is `m2c2db`.
+
+### Changed
+
+- A breaking change is that opening a version 1 database with `LocalDatabase` deletes all stored data and creates a version 2 database. If Web Locks are unavailable, opening fails and preserves the version 1 data. Unsupported versions and incompatible version 2 schemas also fail to open and preserve their data.
+- `records`, `recordFiles`, and `durableQueue` replace the `activityResults` table and its result-specific methods. Use `Uploader.enqueue()` from `@m2c2kit/upload` in place of `LocalDatabase.saveActivityResults()`. Set `upload: false` to keep results locally.
+- `LocalDatabase` implements `IKeyValueStore`. `setItem()` accepts an options object, and `itemKeysByScope()` and `clearItemsByScope()` list and clear keys within a scope.
+- `data.html` shows counts and provides a delete button for each table. Its JSON export includes rows from every table and omits binary file contents. Opening the page preserves legacy data.
+- Requires Node.js 26 or later and `@m2c2kit/core` `^0.3.38`.
+
+## `@m2c2kit/upload` [0.1.1] - 2026-12-04
+
+### Added
+
+- This is a new package for saving activity results and their file attachments in IndexedDB. `Uploader.enqueue()` saves a result and its files together. Set `upload: false` for local storage only.
+- A Web Worker sends result JSON by POST and each file by PUT, independently for each configured destination. Set `fileEndpoint` on each destination to upload attachments. Queued uploads survive reloads and retry interrupted requests with the same idempotency key.
+- `retry` and `fileRetry` configure retries and request timeouts. `onStatus` reports individual deliveries and `onError` reports uploader failures.
+- Successfully uploaded results and files are deleted locally once all their deliveries succeed. Set `deleteSucceededUploads: false` to retain them.
+- Requires Node.js 26 or later, `@m2c2kit/core` `^0.3.38`, and `@m2c2kit/db` `^0.3.32`.
+
+## `@m2c2kit/survey` [0.3.33] - 2026-12-04
+
+### Changed
+
+- Survey result events now include `documentUuid`, matching `newData.document_uuid`, and empty `newFiles` and `files` arrays.
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/schema-util` [0.1.28] - 2026-12-04
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/assessments-registry` [0.1.17] - 2026-12-04
+
+### Fixed
+
+- Workspace builds now fetch current npm registry metadata even when assessment source files have not changed.
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/assessment-symbol-search` [0.8.36] - 2026-12-04
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/assessment-grid-memory` [0.8.36] - 2026-12-04
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/assessment-color-shapes` [0.8.36] - 2026-12-04
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/assessment-color-dots` [0.8.36] - 2026-12-04
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/assessments-demo` [0.8.33] - 2026-12-04
+
+### Changed
+
+- The browser demo saves activity results with `Uploader.enqueue()` and uploads them to a mock endpoint.
+- Requires Node.js 26 or later.
+
+### Fixed
+
+- The WebView build uses the native embedding entry point and cleans only its own output directory.
+
+## `@m2c2kit/assessment-cli-starter` [0.8.34] - 2026-12-04
+
+### Changed
+
+- Requires Node.js 26 or later.
+
+## `@m2c2kit/test-helpers` [0.1.0] - 2026-12-04
+
+### Changed
+
+- Requires Node.js 26 or later.
+
 ## `@m2c2kit/core` [0.3.37] - 2026-06-11
 
 ### Added

@@ -38,23 +38,17 @@ m2c2kit is written in Typescript and leverages Google's [canvaskit-wasm](https:/
 
 ## Examples
 
----
-
 See m2c2kit assessments in your browser at https://m2c2-project.github.io/m2c2kit-docs/docs/category/examples
 
 ![m2c2kit-examples](.github/images/m2c2kit-examples.gif)
 
 ## Documentation
 
----
-
 Documentation, including live tutorials, is available at https://m2c2-project.github.io/m2c2kit-docs. The documentation explains how to use the various game primitives (e.g., shapes, interactivity, actions), develop your own novel assessments of cognition, and deploy them across various platforms for research (e.g., REDCap, Qualtrics, Metricwire).
 
 The repository [change log](CHANGELOG.md) documents notable changes.
 
 ## Installation
-
----
 
 ### No-install quickstart
 
@@ -79,8 +73,6 @@ See the [`@m2c2kit/cli`](packages/cli) package for more information on using the
 
 ## Building
 
----
-
 The installation steps above are all you need to start using m2c2kit and creating assessments.
 
 To explore m2c2kit in depth, build the library from source. m2c2kit is a mono repository. After you have installed the prerequisites for building and testing the repository ([Node.js](https://nodejs.org) (version >=26), [Git](https://git-scm.com/), and [Docker](https://www.docker.com/)), you must enable Corepack.
@@ -98,8 +90,6 @@ This will build all packages. Optional: see [`BUILDNOTES.md`](BUILDNOTES.md) for
 
 ## Packages
 
----
-
 - [`@m2c2kit/core`](packages/core) - The m2c2kit core functionality.
 - [`@m2c2kit/session`](packages/session) - The session runner for m2c2kit activities.
 - [`@m2c2kit/addons`](packages/addons) - Convenience elements, such as buttons, grids, dialog boxes, a virtual keyboard, and instructions, constructed out of the core primitives.
@@ -108,6 +98,7 @@ This will build all packages. Optional: see [`BUILDNOTES.md`](BUILDNOTES.md) for
 - [`@m2c2kit/cli`](packages/cli) - Command line interface for scaffolding new m2c2kit apps.
 - [`@m2c2kit/schematics`](packages/schematics) - Rules for the m2c2kit CLI to generate new apps. End users will not need to install this explicitly. It is automatically installed by the CLI as a dependency.
 - [`@m2c2kit/db`](packages/db) - A local database for storing m2c2kit data on the device.
+- [`@m2c2kit/upload`](packages/upload) - Stores assessment results on the device and queues JSON data and binary files for upload.
 - [`@m2c2kit/physics`](packages/physics) - Physics for m2c2kit, based on the [Matter.js](https://www.npmjs.com/package/matter-js) engine.
 - [`@m2c2kit/embedding`](packages/embedding) - Utility functions for embedding m2c2kit assessments in other delivery mechanisms, such as native apps and services like Qualtrics.
 - [`@m2c2kit/assessments-demo`](packages/assessments-demo) - Demonstration app that shows the assessments created by the m2c2kit team.
@@ -120,8 +111,6 @@ This will build all packages. Optional: see [`BUILDNOTES.md`](BUILDNOTES.md) for
 - [`@m2c2kit/schema-util`](packages/schema-util) - Utility tool to extract the schema used in m2c2kit assessment TypeScript source files. End users do not need this.
 
 ## Testing
-
----
 
 Using [Jest](https://jestjs.io/), some unit tests have been written to provide initial test coverage of the [`@m2c2kit/core`](packages/core), [`@m2c2kit/session`](packages/session), [`@m2c2kit/physics`](packages/physics), [`@m2c2kit/survey`](packages/survey), and [`@m2c2kit/build-helpers`](packages/build-helpers) packages. The [canvaskit-wasm](https://www.npmjs.com/package/canvaskit-wasm) dependency is mocked (with a combination of stubs and [jsdom](https://www.npmjs.com/package/jsdom)) so tests can run without invoking this dependency.
 
@@ -144,8 +133,6 @@ On a push to the `main` branch, a GitHub Action begins a CI/CD workflow. This wo
 
 ## Integrations
 
----
-
 m2c2kit is flexible and can be integrated into many use cases:
 
 - [`no-js-bundler-development`](examples/no-js-bundler-development/) - How to use m2c2kit in simple JavaScript without bundlers or TypeScript transpilation.
@@ -156,14 +143,13 @@ m2c2kit is flexible and can be integrated into many use cases:
 
 ## Contributing
 
----
-
 If you need support, found a bug, or want to improve the software, please open an [issue](https://github.com/m2c2-project/m2c2kit/issues).
 
 [Prettier](https://prettier.io/) has been configured to automatically run on each commit. It will format TypeScript, JavaScript, HTML, and JSON to [uniform coding styles](https://prettier.io/docs/en/why-prettier.html).
 
+
 ## License
 
----
+Copyright 2021-2026 Scott T. Yabiku
 
-Apache-2.0
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use this software except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0.
