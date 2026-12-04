@@ -11,7 +11,7 @@
     "m2ac": "./dist/automation-controller.js"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "build": "npm run clean && npm run compile && npm run copy-files",

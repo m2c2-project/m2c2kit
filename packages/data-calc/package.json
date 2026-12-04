@@ -39,6 +39,6 @@
   "homepage": "https://m2c2-project.github.io/m2c2kit",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   }
 }

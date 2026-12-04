@@ -62,7 +62,7 @@
     "eslint-config-prettier": "^10.1.9",
     "fake-indexeddb": "6.2.8",
     "find-up": "8.0.0",
-    "globals": "^17.14.0",
+    "globals": "^17.15.0",
     "husky": "9.1.7",
     "jest": "30.5.2",
     "jest-environment-jsdom": "30.5.2",
@@ -77,11 +77,15 @@
     "turbo": "2.11.13",
     "typescript-eslint": "^8.74.0"
   },
+  "overrides": {
+    "glob": "^15.0.0",
+    "minimatch": "^11.0.8"
+  },
   "lint-staged": {
     "**/*": "prettier --write --ignore-unknown"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "allowScripts": {
     "unrs-resolver@1.12.2": true,

@@ -64,7 +64,7 @@ Go to the m2c2kit [playground](https://m2c2-project.github.io/m2c2kit-docs/playg
 
 ### Local install
 
-Make sure you have installed [Node.js](https://nodejs.org) (version >=20; version 22 LTS recommended). The CLI can quickly scaffold a demo app and serve it on your local machine:
+Make sure you have installed [Node.js](https://nodejs.org) (version >=26). The CLI can quickly scaffold a demo app and serve it on your local machine:
 
 ```
 npm install -g @m2c2kit/cli
@@ -83,11 +83,12 @@ See the [`@m2c2kit/cli`](packages/cli) package for more information on using the
 
 The installation steps above are all you need to start using m2c2kit and creating assessments.
 
-To explore m2c2kit in depth, build the library from source. m2c2kit is a mono repository. After you have installed the prerequisites for building and testing the repository ([Node.js](https://nodejs.org), [Git](https://git-scm.com/), and [Docker](https://www.docker.com/)), you must enable Corepack.
+To explore m2c2kit in depth, build the library from source. m2c2kit is a mono repository. After you have installed the prerequisites for building and testing the repository ([Node.js](https://nodejs.org) (version >=26), [Git](https://git-scm.com/), and [Docker](https://www.docker.com/)), you must enable Corepack.
 
 Because m2c2kit enforces strict package manager determinism for its build pipeline, enabling Corepack ensures your machine automatically uses the exact version of npm required by the repository. Execute the following from the repository root:
 
 ```
+npm install -g corepack
 corepack enable
 npm install
 npm run build
@@ -127,6 +128,7 @@ Using [Jest](https://jestjs.io/), some unit tests have been written to provide i
 To run the tests, execute the following from the repository root:
 
 ```
+npm run build
 npm run test
 ```
 

@@ -22,6 +22,6 @@
   },
   "homepage": "https://m2c2-project.github.io/m2c2kit",
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   }
 }
