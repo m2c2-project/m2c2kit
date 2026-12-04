@@ -1,6 +1,6 @@
 {
   "name": "@m2c2kit/addons",
-  "version": "0.3.36",
+  "version": "0.3.37",
   "description": "Additions to m2c2kit core functionality, such as button, grid, and instructions",
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -34,10 +34,10 @@
   },
   "homepage": "https://m2c2-project.github.io/m2c2kit",
   "dependencies": {
-    "@m2c2kit/core": "0.3.37"
+    "@m2c2kit/core": "0.3.38"
   },
   "devDependencies": {
-    "@m2c2kit/build-helpers": "0.3.33",
+    "@m2c2kit/build-helpers": "0.3.34",
     "@playwright/test": "1.65.1",
     "findup-sync": "5.0.0",
     "pngjs": "^7.0.0",

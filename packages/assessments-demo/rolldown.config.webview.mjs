@@ -23,7 +23,7 @@ export default defineConfig(() => {
 
   return [
     {
-      input: "./src/index.ts",
+      input: "./src/index-webview.ts",
       transform: {
         target: "es2017",
       },
@@ -45,7 +45,6 @@ export default defineConfig(() => {
             "@m2c2kit/assessment-color-shapes",
             "@m2c2kit/assessment-symbol-search",
             "@m2c2kit/assessment-cli-starter",
-            "@m2c2kit/upload",
             {
               name: "@m2c2kit/survey",
               /**

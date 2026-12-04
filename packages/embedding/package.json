@@ -1,6 +1,6 @@
 {
   "name": "@m2c2kit/embedding",
-  "version": "1.0.30",
+  "version": "1.0.31",
   "description": "Utility functions for embedding m2c2kit assessments in other delivery mechanisms, such as native apps and services",
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -17,8 +17,8 @@
     "dist/index.d.ts"
   ],
   "dependencies": {
-    "@m2c2kit/core": "^0.3.30",
-    "@m2c2kit/session": "^0.3.12"
+    "@m2c2kit/core": "^0.3.38",
+    "@m2c2kit/session": "^0.3.20"
   },
   "devDependencies": {
     "rimraf": "6.1.4",

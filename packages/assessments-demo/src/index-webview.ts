@@ -27,4 +27,6 @@ Embedding.initialize(session, { host: "MobileWebView" });
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (window as unknown as any).m2c2kitSession = session;
-session.initialize();
+session.initialize().catch((error: unknown) => {
+  console.error("Demo initialization failed", error);
+});

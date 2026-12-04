@@ -22,6 +22,7 @@ const packagesToPublish = [
   "@m2c2kit/data-calc",
   "@m2c2kit/embedding",
   "@m2c2kit/db",
+  "@m2c2kit/upload",
   "@m2c2kit/cli",
   "@m2c2kit/schematics",
   "@m2c2kit/build-helpers",

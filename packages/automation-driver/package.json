@@ -18,7 +18,7 @@
     "test": "jest"
   },
   "dependencies": {
-    "@m2c2kit/core": "0.3.37"
+    "@m2c2kit/core": "0.3.38"
   },
   "license": "Apache-2.0",
   "engines": {

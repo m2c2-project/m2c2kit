@@ -55,6 +55,7 @@ const packageOrder = [
   "@m2c2kit/embedding",
   "@m2c2kit/build-helpers",
   "@m2c2kit/db",
+  "@m2c2kit/upload",
   "@m2c2kit/survey",
   "@m2c2kit/schema-util",
   "@m2c2kit/assessments-registry",

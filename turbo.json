@@ -27,6 +27,10 @@
         "SERVICE_WORKER"
       ]
     },
+    "@m2c2kit/assessments-registry#build": {
+      // npm registry metadata can change between builds.
+      "cache": false
+    },
     "@m2c2kit/schematics#build": {
       "dependsOn": ["^build"],
       "inputs": [
@@ -61,7 +65,7 @@
     },
     "build-webview": {
       "dependsOn": ["^build"],
-      "outputs": ["dist-webview/**", "tsconfig.tsbuildinfo"],
+      "outputs": ["dist-webview/**"],
       "env": [
         "NODE_ENV",
         "PROD",

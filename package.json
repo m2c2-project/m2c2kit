@@ -30,7 +30,7 @@
     "packages/upload"
   ],
   "scripts": {
-    "build": "turbo run build build-webview copy-modules --filter=!@m2c2kit/automation-controller --filter=!@m2c2kit/automation-driver",
+    "build": "turbo run build build-webview --filter=!@m2c2kit/automation-controller --filter=!@m2c2kit/automation-driver && npm run copy-modules",
     "test": "npx env-cmd -f .env.jest -- jest --silent",
     "integration-test": "docker compose down && docker compose build m2c2kit registry testapp testmodule --pull && docker compose build publish && docker compose up --exit-code-from m2c2kit",
     "copy-modules": "rimraf examples/no-js-bundler-development/modules && node scripts/copy-m2c2kit-modules.mjs",

@@ -1,6 +1,6 @@
 {
   "name": "@m2c2kit/core",
-  "version": "0.3.37",
+  "version": "0.3.38",
   "description": "The m2c2kit core functionality",
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@m2c2kit/build-helpers": "0.3.33",
+    "@m2c2kit/build-helpers": "0.3.34",
     "@playwright/browser-chromium": "1.65.1",
     "@playwright/test": "1.65.1",
     "@types/jest": "30.0.0",

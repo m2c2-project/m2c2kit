@@ -1,34 +1,46 @@
 {
   "versionGroups": [
     {
-      "label": "@m2c2kit/session uses @m2c2kit/core 0.3.30 and later",
+      "label": "@m2c2kit/session uses @m2c2kit/core 0.3.38 and later",
       "packages": ["@m2c2kit/session"],
       "dependencies": ["@m2c2kit/core"],
-      "pinVersion": "^0.3.30"
+      "pinVersion": "^0.3.38"
     },
     {
-      "label": "@m2c2kit/physics uses @m2c2kit/core 0.3.30 and later",
+      "label": "@m2c2kit/physics uses @m2c2kit/core 0.3.38 and later",
       "packages": ["@m2c2kit/physics"],
       "dependencies": ["@m2c2kit/core"],
-      "pinVersion": "^0.3.30"
+      "pinVersion": "^0.3.38"
     },
     {
-      "label": "@m2c2kit/db uses @m2c2kit/core 0.3.30 and later",
+      "label": "@m2c2kit/db uses @m2c2kit/core 0.3.38 and later",
       "packages": ["@m2c2kit/db"],
       "dependencies": ["@m2c2kit/core"],
-      "pinVersion": "^0.3.30"
+      "pinVersion": "^0.3.38"
     },
     {
-      "label": "@m2c2kit/embedding uses @m2c2kit/core 0.3.30 and later",
+      "label": "@m2c2kit/upload uses @m2c2kit/core 0.3.38 and later",
+      "packages": ["@m2c2kit/upload"],
+      "dependencies": ["@m2c2kit/core"],
+      "pinVersion": "^0.3.38"
+    },
+    {
+      "label": "@m2c2kit/upload uses @m2c2kit/db 0.3.32 and later",
+      "packages": ["@m2c2kit/upload"],
+      "dependencies": ["@m2c2kit/db"],
+      "pinVersion": "^0.3.32"
+    }, 
+    {
+      "label": "@m2c2kit/embedding uses @m2c2kit/core 0.3.38 and later",
       "packages": ["@m2c2kit/embedding"],
       "dependencies": ["@m2c2kit/core"],
-      "pinVersion": "^0.3.30"
+      "pinVersion": "^0.3.38"
     },
     {
-      "label": "@m2c2kit/embedding uses @m2c2kit/session 0.3.12 and later",
+      "label": "@m2c2kit/embedding uses @m2c2kit/session 0.3.20 and later",
       "packages": ["@m2c2kit/embedding"],
       "dependencies": ["@m2c2kit/session"],
-      "pinVersion": "^0.3.12"
+      "pinVersion": "^0.3.20"
     }
   ]
 }
