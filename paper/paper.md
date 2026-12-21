@@ -1,5 +1,5 @@
 ---
-title: 'M2C2kit: A Flexible, Cross-Platform Engine for Cognitive Assessment'
+title: 'm2c2kit: A Flexible, Cross-Platform Engine for Cognitive Assessment'
 tags:
   - Typescript
   - cognition
